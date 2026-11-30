@@ -1,0 +1,14 @@
+{
+  "name": "xbox-360-ftp-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local browser UI for transferring files to an Xbox 360 FTP server",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "basic-ftp": "^5.0.5",
+    "express": "^5.1.0"
+  }
+}
