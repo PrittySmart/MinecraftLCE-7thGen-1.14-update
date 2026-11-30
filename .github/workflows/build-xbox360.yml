@@ -1,63 +1,115 @@
-name: Build Xbox 360 XEX
+name: Build Xbox 360 XEX (Hosted)
 
 on:
   workflow_dispatch:
-    inputs:
-      configuration:
-        description: Build configuration
-        required: true
-        default: Release
-        type: choice
-        options:
-          - Release
-          - Debug
-          - ContentPackage
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/build-xbox360.yml'
 
 permissions:
   contents: read
 
 jobs:
-  build-xbox360:
-    name: Build Xbox 360 (${{ inputs.configuration }})
-    runs-on: [self-hosted, windows, x64]
+  build-xbox360-smoke:
+    name: Build bootable xsdk test XEX
+    runs-on: ubuntu-latest
     timeout-minutes: 120
 
     steps:
-      - name: Checkout repository
+      - name: Checkout project
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Show build environment
-        shell: cmd
+      - name: Install Linux build dependencies
         run: |
-          echo Runner: %RUNNER_NAME%
-          echo Configuration: ${{ inputs.configuration }}
-          echo XEDK=%XEDK%
-          if defined VS100COMNTOOLS echo VS100COMNTOOLS=%VS100COMNTOOLS%
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential bison flex texinfo libgmp-dev libmpfr-dev libmpc-dev \
+            curl xz-utils patch python3 cmake ninja-build git
 
-      - name: Build Xbox 360 XEX
-        shell: cmd
+      - name: Clone xsdk
+        id: xsdk
         run: |
-          call build-xbox360.bat "${{ inputs.configuration }}"
+          git clone --depth 1 --recursive https://github.com/xenosworks/xsdk.git "$HOME/xsdk"
+          echo "sha=$(git -C "$HOME/xsdk" rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Verify XEX
-        shell: powershell
+      - name: Restore xsdk GCC toolchain cache
+        id: toolchain-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/xsdk-gcc
+          key: xsdk-gcc-linux-${{ steps.xsdk.outputs.sha }}
+
+      - name: Build xsdk GCC toolchain
+        if: steps.toolchain-cache.outputs.cache-hit != 'true'
+        working-directory: /home/runner/xsdk
         run: |
-          $xex = Join-Path $env:GITHUB_WORKSPACE "build\xbox360\default.xex"
-          if (!(Test-Path $xex)) {
-            throw "Build completed but default.xex was not found at $xex"
-          }
+          PREFIX="$HOME/xsdk-gcc" \
+          WORK="$HOME/xsdk-gcc-work" \
+          JOBS="$(nproc)" \
+          tools/toolchain/build.sh
 
-          $file = Get-Item $xex
-          Write-Host "Built: $($file.FullName)"
-          Write-Host "Size:  $($file.Length) bytes"
+      - name: Verify cross compiler
+        run: |
+          "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-gcc" --version
 
-      - name: Upload XEX
+      - name: Build xsdk runtime
+        working-directory: /home/runner/xsdk
+        run: |
+          make -j"$(nproc)" TOOLCHAIN="$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-"
+
+      - name: Build bootable Xbox 360 title
+        run: |
+          rm -rf "$RUNNER_TEMP/minecraft360-smoke"
+          cp -R "$HOME/xsdk/samples/template" "$RUNNER_TEMP/minecraft360-smoke"
+
+          cmake -S "$RUNNER_TEMP/minecraft360-smoke" \
+                -B "$RUNNER_TEMP/minecraft360-smoke/build" \
+                -G Ninja \
+                -DCMAKE_TOOLCHAIN_FILE="$HOME/xsdk/cmake/xsdk.cmake" \
+                -DXSDK_TOOLCHAIN="$HOME/xsdk-gcc" \
+                -DCMAKE_BUILD_TYPE=RelWithDebInfo
+
+          cmake --build "$RUNNER_TEMP/minecraft360-smoke/build"
+
+      - name: Stage XEX
+        run: |
+          mkdir -p dist
+          cp "$RUNNER_TEMP/minecraft360-smoke/build/title.xex" dist/default.xex
+          cat > dist/README.txt <<'EOF'
+          Minecraft LCE Xbox 360 hosted build smoke test
+
+          This XEX is built entirely on a GitHub-hosted Linux runner with xenosworks/xsdk.
+          It is NOT the Minecraft game yet. It proves that this repository can produce a
+          bootable unsigned Xbox 360 XEX without Visual Studio or the Microsoft XDK.
+
+          Copy default.xex to its own folder on an RGH/JTAG Xbox 360 and launch it from
+          Aurora or another dashboard that can start unsigned XEX files.
+
+          The xsdk template shows its startup display and exits when Back is pressed.
+          EOF
+
+      - name: Verify XEX header
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('dist/default.xex')
+          data = p.read_bytes()
+          if len(data) < 4:
+              raise SystemExit('default.xex is empty or truncated')
+          if data[:4] != b'XEX2':
+              raise SystemExit(f'Unexpected XEX magic: {data[:4]!r}')
+          print(f'Valid XEX2 header: {p} ({len(data):,} bytes)')
+          PY
+
+      - name: Upload bootable XEX
         uses: actions/upload-artifact@v7
         with:
-          name: Minecraft-LCE-Xbox360-${{ inputs.configuration }}
-          path: build/xbox360/default.xex
+          name: Minecraft-LCE-Xbox360-SmokeTest
+          path: dist/
           if-no-files-found: error
           retention-days: 30
