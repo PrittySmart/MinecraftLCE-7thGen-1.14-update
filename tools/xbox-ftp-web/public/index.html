@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Xbox 360 FTP Web</title>
+<style>
+:root{color-scheme:dark;--bg:#090d0a;--panel:#101712;--line:#263229;--text:#edf5ef;--muted:#95a79a;--green:#78d889;--danger:#ff8a8a}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at top,#152019 0,#090d0a 42%);color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:1050px;margin:auto;padding:24px}.top{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:18px}
+h1{font-size:24px;margin:0}.sub{color:var(--muted);font-size:13px}.card{background:rgba(16,23,18,.94);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:2fr .7fr 1.2fr 1.2fr auto;gap:10px;align-items:end}
+label{display:grid;gap:6px;color:var(--muted);font-size:12px}input,button{font:inherit;border-radius:9px;border:1px solid var(--line);background:#0c120e;color:var(--text);min-height:42px;padding:9px 11px}
+button{cursor:pointer;background:#18231b}button:hover{border-color:#4f6655}button.primary{background:var(--green);color:#071009;border-color:transparent;font-weight:700}button.danger{color:var(--danger)}button:disabled{opacity:.45;cursor:not-allowed}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.path{flex:1;min-width:220px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}
+.status{margin-left:auto;color:var(--muted);font-size:12px}.status.ok{color:var(--green)}.status.bad{color:var(--danger)}
+table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;border-top:1px solid var(--line);padding:10px 8px}th{color:var(--muted);font-size:12px;font-weight:600}td.actions{white-space:nowrap;text-align:right}
+.namebtn{background:none;border:0;padding:0;min-height:auto;color:var(--text);text-align:left}.namebtn:hover{color:var(--green)}
+.badge{font-size:11px;color:var(--muted)}#drop{border:1px dashed #3d5143;border-radius:12px;padding:16px;text-align:center;color:var(--muted);margin-top:12px}#drop.drag{border-color:var(--green);color:var(--green)}
+progress{width:100%;height:8px;margin-top:8px}.hidden{display:none}.empty{text-align:center;color:var(--muted);padding:30px}
+@media(max-width:760px){.grid{grid-template-columns:1fr 1fr}.grid label:first-child{grid-column:1/-1}.grid button{grid-column:1/-1}th:nth-child(2),td:nth-child(2),th:nth-child(3),td:nth-child(3){display:none}}
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><div><h1>Xbox 360 FTP Web</h1><div class="sub">Local browser file manager for Aurora / XeXMenu FTP</div></div></div>
+
+  <section class="card">
+    <div class="grid">
+      <label>Xbox IP<input id="host" placeholder="192.168.1.123" inputmode="decimal"></label>
+      <label>Port<input id="port" value="21" inputmode="numeric"></label>
+      <label>Username<input id="user" value="xbox" autocomplete="username"></label>
+      <label>Password<input id="pass" value="xbox" type="password" autocomplete="current-password"></label>
+      <button id="connect" class="primary">Connect</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="toolbar">
+      <button id="up" disabled>↑ Up</button>
+      <button id="refresh" disabled>Refresh</button>
+      <button id="mkdir" disabled>New folder</button>
+      <div class="path" id="path">/</div>
+      <div class="status" id="status">Not connected</div>
+    </div>
+    <input id="file" type="file" multiple class="hidden">
+    <div id="drop">Drop files here, or <button id="pick" type="button" disabled>Choose files</button><progress id="progress" value="0" max="100" class="hidden"></progress></div>
+    <div style="overflow:auto">
+      <table>
+        <thead><tr><th>Name</th><th>Size</th><th>Modified</th><th></th></tr></thead>
+        <tbody id="rows"><tr><td colspan="4" class="empty">Connect to your Xbox to browse files.</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const el = {host:$("host"),port:$("port"),user:$("user"),pass:$("pass"),connect:$("connect"),up:$("up"),refresh:$("refresh"),mkdir:$("mkdir"),path:$("path"),status:$("status"),rows:$("rows"),file:$("file"),pick:$("pick"),drop:$("drop"),progress:$("progress")};
+  let cwd="/", connected=false;
+
+  const creds=()=>({
+    "x-ftp-host":el.host.value.trim(),
+    "x-ftp-port":el.port.value.trim()||"21",
+    "x-ftp-user":el.user.value,
+    "x-ftp-pass":el.pass.value
+  });
+  const join=(a,b)=>(a==="/"?"":a)+"/"+b;
+  const parent=p=>{const s=p.split("/").filter(Boolean);s.pop();return "/"+s.join("/")};
+  const fmt=n=>{if(!n)return "—";const u=["B","KB","MB","GB"];let i=0,v=n;while(v>=1024&&i<u.length-1){v/=1024;i++}return (i?v.toFixed(v<10?1:0):v)+" "+u[i]};
+  function status(msg,kind=""){el.status.textContent=msg;el.status.className="status "+kind}
+  function enable(v){connected=v;[el.up,el.refresh,el.mkdir,el.pick].forEach(x=>x.disabled=!v);el.up.disabled=!v||cwd==="/"}
+
+  async function api(url,opt={}) {
+    opt.headers={...creds(),...(opt.headers||{})};
+    const r=await fetch(url,opt);
+    const ct=r.headers.get("content-type")||"";
+    const data=ct.includes("json")?await r.json():null;
+    if(!r.ok) throw new Error(data?.error||("HTTP "+r.status));
+    return data;
+  }
+
+  async function list(path=cwd){
+    status("Loading…");
+    try{
+      const d=await api("/api/list?path="+encodeURIComponent(path));
+      cwd=d.path;el.path.textContent=cwd;enable(true);render(d.items);status("Connected","ok");
+    }catch(e){enable(false);status(e.message,"bad")}
+  }
+
+  function render(items){
+    el.rows.innerHTML="";
+    items.sort((a,b)=>(a.type===b.type?0:a.type==="dir"?-1:1)||a.name.localeCompare(b.name));
+    if(!items.length){el.rows.innerHTML='<tr><td colspan="4" class="empty">This folder is empty.</td></tr>';return}
+    for(const item of items){
+      const tr=document.createElement("tr");
+      const name=document.createElement("td");
+      const open=document.createElement("button");open.className="namebtn";open.textContent=(item.type==="dir"?"📁 ":"📄 ")+item.name;
+      open.addEventListener("click",()=>item.type==="dir"?list(join(cwd,item.name)):download(item.name));
+      name.append(open);
+      const size=document.createElement("td");size.textContent=item.type==="dir"?"—":fmt(item.size);
+      const mod=document.createElement("td");mod.textContent=item.modifiedAt?new Date(item.modifiedAt).toLocaleString():"—";
+      const act=document.createElement("td");act.className="actions";
+      const ren=document.createElement("button");ren.textContent="Rename";ren.addEventListener("click",()=>renameItem(item));
+      const del=document.createElement("button");del.textContent="Delete";del.className="danger";del.addEventListener("click",()=>deleteItem(item));
+      act.append(ren," ",del);tr.append(name,size,mod,act);el.rows.append(tr);
+    }
+  }
+
+  async function download(name){
+    try{
+      const r=await fetch("/api/download?path="+encodeURIComponent(join(cwd,name)),{headers:creds()});
+      if(!r.ok){let d={};try{d=await r.json()}catch{};throw new Error(d.error||"Download failed")}
+      const blob=await r.blob(),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+    }catch(e){status(e.message,"bad")}
+  }
+
+  async function upload(files){
+    if(!connected||!files.length)return;
+    el.progress.classList.remove("hidden");
+    let done=0;
+    for(const f of files){
+      status("Uploading "+f.name+"…");
+      try{await api("/api/upload?path="+encodeURIComponent(join(cwd,f.name)),{method:"PUT",headers:{"content-type":"application/octet-stream"},body:f});done++;el.progress.value=Math.round(done/files.length*100)}
+      catch(e){status(e.message,"bad");break}
+    }
+    setTimeout(()=>el.progress.classList.add("hidden"),600);await list();
+  }
+
+  async function renameItem(item){
+    const n=prompt("New name:",item.name);if(!n||n===item.name||n.includes("/"))return;
+    try{await api("/api/rename",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({from:join(cwd,item.name),to:join(cwd,n)})});await list()}
+    catch(e){status(e.message,"bad")}
+  }
+
+  async function deleteItem(item){
+    if(!confirm("Delete "+item.name+"?"))return;
+    try{await api("/api/item?type="+item.type+"&path="+encodeURIComponent(join(cwd,item.name)),{method:"DELETE"});await list()}
+    catch(e){status(e.message,"bad")}
+  }
+
+  el.connect.addEventListener("click",async()=>{cwd="/";enable(false);status("Connecting…");try{await api("/api/ping");await list("/")}catch(e){status(e.message,"bad")}});
+  el.refresh.addEventListener("click",()=>list());
+  el.up.addEventListener("click",()=>list(parent(cwd)));
+  el.pick.addEventListener("click",()=>el.file.click());
+  el.file.addEventListener("change",()=>upload([...el.file.files]));
+  el.mkdir.addEventListener("click",async()=>{const n=prompt("Folder name:");if(!n||n.includes("/"))return;try{await api("/api/mkdir",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({path:join(cwd,n)})});await list()}catch(e){status(e.message,"bad")}});
+  ["dragenter","dragover"].forEach(t=>el.drop.addEventListener(t,e=>{e.preventDefault();if(connected)el.drop.classList.add("drag")}));
+  ["dragleave","drop"].forEach(t=>el.drop.addEventListener(t,e=>{e.preventDefault();el.drop.classList.remove("drag")}));
+  el.drop.addEventListener("drop",e=>upload([...e.dataTransfer.files]));
+})();
+</script>
+</body>
+</html>
