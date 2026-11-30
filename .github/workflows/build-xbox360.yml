@@ -14,7 +14,7 @@ permissions:
 jobs:
   build-xbox360-smoke:
     name: Build bootable xsdk test XEX
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
 
     steps:
@@ -45,7 +45,7 @@ jobs:
           PREFIX="$HOME/xsdk-gcc" \
           WORK="$HOME/xsdk-gcc-work" \
           JOBS="$(nproc)" \
-          tools/toolchain/build.sh
+          bash tools/toolchain/build.sh
 
       - name: Verify cross compiler
         run: |
