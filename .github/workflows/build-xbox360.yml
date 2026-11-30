@@ -1,0 +1,63 @@
+name: Build Xbox 360 XEX
+
+on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: Build configuration
+        required: true
+        default: Release
+        type: choice
+        options:
+          - Release
+          - Debug
+          - ContentPackage
+
+permissions:
+  contents: read
+
+jobs:
+  build-xbox360:
+    name: Build Xbox 360 (${{ inputs.configuration }})
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Show build environment
+        shell: cmd
+        run: |
+          echo Runner: %RUNNER_NAME%
+          echo Configuration: ${{ inputs.configuration }}
+          echo XEDK=%XEDK%
+          if defined VS100COMNTOOLS echo VS100COMNTOOLS=%VS100COMNTOOLS%
+
+      - name: Build Xbox 360 XEX
+        shell: cmd
+        run: |
+          call build-xbox360.bat "${{ inputs.configuration }}"
+
+      - name: Verify XEX
+        shell: powershell
+        run: |
+          $xex = Join-Path $env:GITHUB_WORKSPACE "build\xbox360\default.xex"
+          if (!(Test-Path $xex)) {
+            throw "Build completed but default.xex was not found at $xex"
+          }
+
+          $file = Get-Item $xex
+          Write-Host "Built: $($file.FullName)"
+          Write-Host "Size:  $($file.Length) bytes"
+
+      - name: Upload XEX
+        uses: actions/upload-artifact@v7
+        with:
+          name: Minecraft-LCE-Xbox360-${{ inputs.configuration }}
+          path: build/xbox360/default.xex
+          if-no-files-found: error
+          retention-days: 30
