@@ -415,3 +415,6 @@ Minecraft.Client/Saves/*
 !x64/**/Effects.msscmp
 !x64/**/iggy_w64.dll
 !x64/**/mss64.dll
+
+# Stored as a release asset rather than in Git.
+/MCLCE/title update/tu00000001_00000000
