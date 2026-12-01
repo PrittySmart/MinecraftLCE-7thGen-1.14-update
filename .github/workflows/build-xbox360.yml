@@ -1,4 +1,4 @@
-name: Build Xbox 360 XEX (Hosted)
+name: Build Minecraft Xbox 360 xsdk Port
 
 on:
   workflow_dispatch:
@@ -7,17 +7,37 @@ on:
       - main
     paths:
       - '.github/workflows/build-xbox360.yml'
+      - 'xsdk-port/**'
+      - 'Minecraft.World/stdafx.h'
+      - 'Minecraft.World/Facing.cpp'
+      - 'Minecraft.World/Facing.h'
+      - 'Minecraft.World/Direction.cpp'
+      - 'Minecraft.World/Direction.h'
 
 permissions:
   contents: read
 
 jobs:
-  build-xbox360-smoke:
-    name: Build bootable xsdk test XEX
+  build-port:
+    name: Build real Minecraft source port
     runs-on: ubuntu-24.04
     timeout-minutes: 120
 
     steps:
+      - name: Checkout only ported Minecraft source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            xsdk-port/
+            Minecraft.World/stdafx.h
+            Minecraft.World/Facing.cpp
+            Minecraft.World/Facing.h
+            Minecraft.World/Direction.cpp
+            Minecraft.World/Direction.h
+
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
@@ -50,41 +70,44 @@ jobs:
       - name: Verify cross compiler
         run: |
           "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-gcc" --version
+          "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-g++" --version
 
       - name: Build xsdk runtime
         working-directory: /home/runner/xsdk
         run: |
           make -j"$(nproc)" TOOLCHAIN="$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-"
 
-      - name: Build bootable Xbox 360 title
+      - name: Configure real Minecraft port
         run: |
-          rm -rf "$RUNNER_TEMP/minecraft360-smoke"
-          cp -R "$HOME/xsdk/samples/template" "$RUNNER_TEMP/minecraft360-smoke"
-
-          cmake -S "$RUNNER_TEMP/minecraft360-smoke" \
-                -B "$RUNNER_TEMP/minecraft360-smoke/build" \
+          cmake -S "$GITHUB_WORKSPACE/xsdk-port" \
+                -B "$GITHUB_WORKSPACE/build-xsdk-port" \
                 -G Ninja \
                 -DCMAKE_TOOLCHAIN_FILE="$HOME/xsdk/cmake/xsdk.cmake" \
                 -DXSDK_TOOLCHAIN="$HOME/xsdk-gcc" \
                 -DCMAKE_BUILD_TYPE=RelWithDebInfo
 
-          cmake --build "$RUNNER_TEMP/minecraft360-smoke/build"
+      - name: Build real Minecraft port
+        run: |
+          cmake --build "$GITHUB_WORKSPACE/build-xsdk-port" -v
 
       - name: Stage XEX
         run: |
           mkdir -p dist
-          cp "$RUNNER_TEMP/minecraft360-smoke/build/title.xex" dist/default.xex
+          cp "$GITHUB_WORKSPACE/build-xsdk-port/minecraft360_port.xex" dist/default.xex
           cat > dist/README.txt <<'EOF'
-          Minecraft LCE Xbox 360 hosted build smoke test
+          Minecraft LCE Xbox 360 - xsdk incremental port
 
-          This XEX is built entirely on a GitHub-hosted Linux runner with xenosworks/xsdk.
-          It is NOT the Minecraft game yet. It proves that this repository can produce a
-          bootable unsigned Xbox 360 XEX without Visual Studio or the Microsoft XDK.
+          This build contains real source from Minecraft.World:
+            - Facing.cpp
+            - Direction.cpp
 
-          Copy default.xex to its own folder on an RGH/JTAG Xbox 360 and launch it from
-          Aurora or another dashboard that can start unsigned XEX files.
+          On Xbox 360:
+            1. xsdk/vulkan4xenon splash appears.
+            2. GREEN screen = the imported Minecraft.World probe passed.
+            3. RED screen = the imported Minecraft.World probe failed.
+            4. Press Back to exit.
 
-          The xsdk template shows its startup display and exits when Back is pressed.
+          This is not the full game yet. It is the first real-source port milestone.
           EOF
 
       - name: Verify XEX header
@@ -100,10 +123,10 @@ jobs:
           print(f'Valid XEX2 header: {p} ({len(data):,} bytes)')
           PY
 
-      - name: Upload bootable XEX
+      - name: Upload port XEX
         uses: actions/upload-artifact@v7
         with:
-          name: Minecraft-LCE-Xbox360-SmokeTest
+          name: Minecraft-LCE-Xbox360-Port
           path: dist/
           if-no-files-found: error
           retention-days: 30
