@@ -1,3 +1,25 @@
+#pragma once
+
+// Homebrew Xbox 360 port path.
+// This branch is deliberately small: files are migrated to xsdk incrementally
+// without changing the original Visual Studio 2010 / Microsoft XDK build.
+#ifdef XSDK_PORT
+
+#include <stdint.h>
+#include <stddef.h>
+#include <stdlib.h>
+#include <math.h>
+#include <string.h>
+
+#ifndef PI
+#define PI 3.14159265358979323846
+#endif
+
+typedef long long __int64;
+typedef unsigned long long __uint64;
+
+#else // XSDK_PORT
+
 // stdafx.h : include file for standard system include files,
 // or project specific include files that are used frequently, but
 // are changed infrequently
@@ -245,3 +267,5 @@ void MemSect(int sect);
 #include "..\Minecraft.Client\Common\GameRules\ConsoleGameRulesConstants.h"
 #include "..\Minecraft.Client\Common\GameRules\ConsoleGameRules.h"
 #include "..\Minecraft.Client\Common\Telemetry\TelemetryManager.h"
+
+#endif // XSDK_PORT
