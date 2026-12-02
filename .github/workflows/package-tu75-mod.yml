@@ -83,17 +83,35 @@ jobs:
           cp tu75-mod/EDITOR.md "$editor/README.md"
           cp tu75-mod/TU75VillagerEditor.example.txt "$editor/"
           cp -R "$stage/licenses" "$editor/"
-          python3 - "$stage" "$editor" <<'PY'
+          python3 - "$stage" "$editor" build-tu75/tu75_villager_mod.xex <<'PY'
           import struct
           import sys
           from pathlib import Path
 
-          for directory in map(Path, sys.argv[1:]):
-              for path in directory.glob("*.xex"):
-                  header = path.read_bytes()[:24]
-                  assert header[:4] == b"XEX2", path
-                  system_dll = path.name != "EnableTU75Villagers.xex"
-                  assert bool(struct.unpack_from(">I", header, 4)[0] & 2) == system_dll, path
+          rgh, editor, xenia = map(Path, sys.argv[1:])
+          images = (
+              (rgh / "EnableTU75Villagers.xex", False),
+              (rgh / "tu75_villagers_rgh.xex", True),
+              (editor / "tu75_villager_editor.xex", True),
+              (xenia, True),
+          )
+          ranges = []
+          for path, system_dll in images:
+              xex = path.read_bytes()
+              magic, flags, _, _, security, headers = struct.unpack_from(">4s5I", xex)
+              assert magic == b"XEX2" and bool(flags & 2) == system_dll, path
+              if system_dll:
+                  options = dict(struct.iter_unpack(">II", xex[24:24 + 8 * headers]))
+                  base = options[0x00010201]
+                  image_size = struct.unpack_from(">I", xex, security + 4)[0]
+                  end = base + image_size
+                  assert 0x91429000 <= base < end <= 0x91680000, f"{path.name} is outside the kernel 17559 plugin gap"
+                  ranges.append((base, end, path.name))
+                  print(f"{path.name} image range {base:#010x}–{end:#010x} (end exclusive)")
+
+          ranges.sort()
+          for (_, end, name), (next_base, _, next_name) in zip(ranges, ranges[1:]):
+              assert end <= next_base, f"{name} overlaps {next_name}"
           PY
           (
             cd "$stage"
