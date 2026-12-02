@@ -29,7 +29,7 @@ enum {
     RecipeBytes = 36,
     OfferRewardsXp = 0x20,
     EntityUuidString = 0x258,
-    UuidChars = 36,
+    MaxUuidChars = 64,
     ConfigBytes = 2048,
 };
 
@@ -40,7 +40,8 @@ typedef void (*Destroy)(void *object);
 typedef struct {
     HANDLE title;
     const void *level;
-    uint16_t uuid[UuidChars];
+    size_t uuid_length;
+    uint16_t uuid[MaxUuidChars];
     int profession;
     int career;
     const MerchantOffers *offers;
@@ -201,11 +202,16 @@ static bool apply_edit(void *villager, const EditorConfig *config)
     return true;
 }
 
-static const uint16_t *entity_uuid(const void *villager)
+static const uint16_t *entity_uuid(const void *villager, size_t *length)
 {
-    // ServerLevel indexes entities by this stock wide-string UUID.
+    // TU75 generates "ent" followed by 32 hexadecimal characters. Compare
+    // the stored string as-is so IDs read from older worlds work too.
     const void *name = (const uint8_t *)villager + EntityUuidString;
-    return int_at(name, 16) == UuidChars && int_at(name, 20) >= (int)UuidChars ? pointer_at(name, 0) : NULL;
+    const unsigned chars = (unsigned)int_at(name, 16);
+    const unsigned capacity = (unsigned)int_at(name, 20);
+    if (!chars || chars > MaxUuidChars || chars > capacity) return NULL;
+    *length = chars;
+    return capacity < 8 ? name : pointer_at(name, 0);
 }
 
 static size_t count_offers(const MerchantOffers *offers)
@@ -224,16 +230,22 @@ static EditorStack describe_stack(const GameSharedPtr *stack)
 
 static bool capture_session(void *villager)
 {
-    const uint16_t *uuid = entity_uuid(villager);
+    size_t length;
+    const uint16_t *uuid = entity_uuid(villager, &length);
+    if (!uuid) {
+        tu75_report("The selected villager's entity ID could not be read.");
+        return false;
+    }
     const int profession = tu75_villager_profession(villager);
     const int career = tu75_villager_career(villager);
     const MerchantOffers *offers = pointer_at(villager, Offers);
     const size_t count = count_offers(offers);
-    if (!uuid || profession < 0 || career < 0 || count > Tu75EditorMaxTrades) return false;
+    if (profession < 0 || career < 0 || count > Tu75EditorMaxTrades) return false;
 
     session.title = *XexExecutableModuleHandle;
     session.level = pointer_at(villager, EntityLevel);
-    for (size_t i = 0; i < UuidChars; ++i) session.uuid[i] = uuid[i];
+    session.uuid_length = length;
+    for (size_t i = 0; i < length; ++i) session.uuid[i] = uuid[i];
     session.profession = profession;
     session.career = career;
     session.offers = offers;
@@ -261,9 +273,10 @@ static bool capture_session(void *villager)
 static bool same_villager(const void *villager)
 {
     if (session.title != *XexExecutableModuleHandle || session.level != pointer_at(villager, EntityLevel)) return false;
-    const uint16_t *uuid = entity_uuid(villager);
-    if (!uuid) return false;
-    for (size_t i = 0; i < UuidChars; ++i) {
+    size_t length;
+    const uint16_t *uuid = entity_uuid(villager, &length);
+    if (!uuid || length != session.uuid_length) return false;
+    for (size_t i = 0; i < length; ++i) {
         if (uuid[i] != session.uuid[i]) return false;
     }
     return true;

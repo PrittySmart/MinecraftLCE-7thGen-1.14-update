@@ -62,6 +62,7 @@ typedef struct {
 } SceneStack;
 
 enum MenuState { MenuIdle, MenuQueued, MenuOpening, MenuVisible, MenuDone };
+static const uint32_t MenuOpenFailed = UINT32_MAX - 1;
 
 static _Atomic int menu_state;
 static struct {
@@ -156,7 +157,7 @@ static void editor_menu_tick(void *ui)
         ui, info.pad, MessageBoxScene, &info, AlertLayer, FullscreenGroup);
     void *const scene = top_scene(stack);
     if (!opened || !scene || *(const uintptr_t *)scene != MessageBoxVtable) {
-        complete_menu(UINT32_MAX);
+        complete_menu(MenuOpenFailed);
         return;
     }
     menu.scene = scene;
@@ -184,16 +185,22 @@ bool tu75_editor_menu(HANDLE title, const uint16_t *heading, const uint16_t *tex
 
     const int64_t interval = -500000;
     unsigned waited = 0;
+    int phase;
     for (;;) {
-        const int phase = atomic_load(&menu_state);
+        phase = atomic_load(&menu_state);
         if (phase == MenuDone || *XexExecutableModuleHandle != title) break;
         if (phase == MenuQueued && ++waited >= 100) {
             int queued = MenuQueued;
-            if (atomic_compare_exchange_strong(&menu_state, &queued, MenuIdle)) return false;
+            if (atomic_compare_exchange_strong(&menu_state, &queued, MenuIdle)) {
+                tu75_report("The Minecraft menu did not become ready for the editor.");
+                return false;
+            }
         }
         KeDelayExecutionThread(0, 0, &interval);
     }
-    const bool current = *XexExecutableModuleHandle == title && menu.choice < count;
+    const bool completed = phase == MenuDone && *XexExecutableModuleHandle == title;
+    if (completed && menu.choice == MenuOpenFailed) tu75_report("Minecraft could not open the editor menu.");
+    const bool current = completed && menu.choice < count;
     if (current) *choice = menu.choice;
     atomic_store(&menu_state, MenuIdle);
     return current;

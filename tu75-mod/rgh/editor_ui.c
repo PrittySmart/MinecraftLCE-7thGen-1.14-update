@@ -74,6 +74,10 @@ static bool keyboard(const EditorDialogs *dialogs, const uint16_t *title, const 
     const uint16_t *initial, char output[KeyboardChars])
 {
     XAM_OVERLAPPED request = {0};
+    if (!dialogs->result || !dialogs->active || !dialogs->keyboard) {
+        tu75_report("Xbox keyboard entry is unavailable.");
+        return false;
+    }
     if (!wait_for_ui(dialogs) || !NT_SUCCESS(NtCreateEvent(&request.event, NULL, 0, 0))) return false;
     uint16_t input[KeyboardChars];
     for (size_t i = 0; i < KeyboardChars; ++i) input[i] = 0;
@@ -234,7 +238,6 @@ bool tu75_show_editor(HANDLE title, EditorDraft *draft)
     };
     const __typeof__(&XamUserGetSigninState) signin =
         (__typeof__(&XamUserGetSigninState))tu75_export("xam.xex", XamUserGetSigninStateOrdinal);
-    if (!dialogs.result || !dialogs.active || !dialogs.keyboard) return false;
     if (signin) {
         for (uint32_t user = 0; user < 4; ++user) {
             if (signin(user)) {
