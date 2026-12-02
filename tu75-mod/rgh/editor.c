@@ -7,8 +7,11 @@
 #include <stdatomic.h>
 
 enum {
-    InteractSlot = VillagerVtable + 0x6B4,
-    StockInteract = 0x8260FF20,
+    SelectInteraction = 0x8260FF68,
+    SpecialInteraction = 0x8260FF6C,
+    OrdinaryInteraction = 0x8260FFF4,
+    HandledInteraction = 0x8260FFD8,
+    EditorInteractionStub = 0x82C0BB80,
     ItemById = 0x823BFAE0,
     ItemId = 0x823BFAB0,
     ItemStackItem = 0x823BA200,
@@ -20,7 +23,6 @@ enum {
     EmptyStack = 0x82C6BEB4,
     MakeRecipe = 0x8246F8E8,
     GenerateOffers = 0x825FF318,
-    PlayerGetItemInHand = 0x520,
     ItemMaxStackSlot = 0x24,
     GoldenHoe = 294,
     StackBytes = 68,
@@ -31,8 +33,6 @@ enum {
     ConfigBytes = 2048,
 };
 
-typedef bool (*Interact)(void *villager, GameSharedPtr *player, const void *hand);
-typedef void (*GetItemInHand)(GameSharedPtr *out, void *player, const void *hand);
 typedef void *(*GetItem)(int id);
 typedef void *(*Allocate)(size_t length);
 typedef void (*Destroy)(void *object);
@@ -201,16 +201,6 @@ static bool apply_edit(void *villager, const EditorConfig *config)
     return true;
 }
 
-static bool holds_editor_tool(void *player, const void *hand)
-{
-    const uintptr_t *vtable = *(const uintptr_t *const *)player;
-    GameSharedPtr stack = {0};
-    ((GetItemInHand)vtable[PlayerGetItemInHand / sizeof(*vtable)])(&stack, player, hand);
-    const void *item = stack.object ? ((void *(*)(void *))(uintptr_t)ItemStackItem)(stack.object) : NULL;
-    tu75_release_shared(stack);
-    return item && item == ((GetItem)(uintptr_t)ItemById)(GoldenHoe);
-}
-
 static const uint16_t *entity_uuid(const void *villager)
 {
     // ServerLevel indexes entities by this stock wide-string UUID.
@@ -331,7 +321,7 @@ static void use_editor(void *villager)
     int phase = Idle;
     if (atomic_compare_exchange_strong(&editor_state, &phase, Capturing)) {
         bool captured = capture_session(villager);
-        if (!captured) tu75_report("Couldn't open the editor for this villager.");
+        tu75_report(captured ? "Golden hoe selected a villager for editing." : "Couldn't read this villager's trades.");
         atomic_store(&editor_state, captured ? Ready : Idle);
     } else if (phase == Pending && atomic_compare_exchange_strong(&editor_state, &phase, Applying)) {
         if (same_villager(villager)) {
@@ -344,34 +334,58 @@ static void use_editor(void *villager)
     }
 }
 
-static bool editor_interact(void *villager, GameSharedPtr *player, const void *hand)
+static uintptr_t editor_interaction(const void *item, void *villager, const void *special_item)
 {
-    if (tu75_server_villager(villager) && player->object && !pointer_at(villager, TradingPlayer) &&
-        !((bool (*)(void *))(uintptr_t)IsBaby)(villager) && holds_editor_tool(player->object, hand)) {
-        use_editor(villager);
-        tu75_release_shared(*player);
-        return true;
+    if (item == special_item) return SpecialInteraction;
+    if (((int (*)(const void *))(uintptr_t)ItemId)(item) != GoldenHoe ||
+        ((bool (*)(void *))(uintptr_t)IsBaby)(villager)) return OrdinaryInteraction;
+
+    if (tu75_server_villager(villager)) {
+        if (tu75_villager_is_nitwit(villager) || !tu75_villager_is_trading(villager)) use_editor(villager);
+        else tu75_report("Close this villager's active trade before editing.");
     }
-    return ((Interact)(uintptr_t)StockInteract)(villager, player, hand);
+    // The stock epilogue returns success and releases its own item stack.
+    return HandledInteraction;
 }
 
 bool tu75_install_editor(HANDLE title)
 {
-    static const uint32_t slot[] = {StockInteract};
-    static const uint32_t interact[] = {0x7D8802A6, 0x4857E751, 0x9421FF10, 0x7C9D2378};
+    static const uint32_t select[] = {0x4BDAA2A9, 0x3D2082C7, 0x8169BC7C, 0x7F035840, 0x409A008C, 0x93C10058};
+    static const uint32_t handled[] = {0x80610054, 0x2B030000, 0x419A0008, 0x4BC1342D, 0x38600001};
     static const uint32_t item_lookup[] = {0x3D6082C7, 0x7C641B78, 0x396BBDA8, 0x386B004C};
     static const uint32_t item_id[] = {0x7C641B78, 0x2B030000, 0x409A0008, 0x4E800020};
     static const uint32_t uuid_read[] = {0x38840258, 0x7C7F1B78, 0x4BEDB90D};
     static const uint32_t recipe[] = {0x7D8802A6, 0x4871ED81, 0x9421FF50, 0x7C7E1B78};
     static const uint32_t destroy_offers[] = {0x7D8802A6, 0x4871EAF9, 0x9421FF90, 0x83C30000};
     static const uint32_t sync[] = {0x7D8802A6, 0x4896A1DD, 0x9421FF80, 0x81640000};
-    if (!tu75_matches(InteractSlot, slot, 1) || !tu75_matches(StockInteract, interact, 4) ||
+    static const uint32_t is_trading[] = {0x7D8802A6, 0x9181FFF8, 0xFBE1FFF0, 0x9421FF90};
+    if (!tu75_matches(SelectInteraction - 16, select, sizeof select / sizeof select[0]) ||
+        !tu75_matches(HandledInteraction, handled, sizeof handled / sizeof handled[0]) ||
         !tu75_matches(ItemById, item_lookup, 4) || !tu75_matches(MakeRecipe, recipe, 4) ||
         !tu75_matches(ItemId, item_id, 4) || !tu75_matches(0x8234CA64, uuid_read, 3) ||
         !tu75_matches(DestroyOffers, destroy_offers, 4) || !tu75_matches(SetSynchedInt, sync, 4) ||
-        *XexExecutableModuleHandle != title || !tu75_install_editor_menu(title)) return false;
+        !tu75_matches(IsTrading, is_trading, sizeof is_trading / sizeof is_trading[0]) ||
+        *XexExecutableModuleHandle != title) return false;
 
-    const uint32_t replacement = (uintptr_t)editor_interact;
-    tu75_write_instruction(InteractSlot, replacement);
-    return tu75_matches(InteractSlot, &replacement, 1);
+    // r3 holds the selected item, r31 the villager, and r11 the special item
+    // tested by the displaced branch. The function saved LR in its prologue.
+    const uint32_t hook = (uintptr_t)editor_interaction;
+    const uint32_t stub[] = {
+        0x7FE4FB78,                  // mr r4, r31
+        0x7D655B78,                  // mr r5, r11
+        0x3D800000 | (hook >> 16),    // lis r12, high half
+        0x618C0000 | (hook & 0xFFFF), // ori r12, r12, low half
+        0x7D8903A6,                  // mtctr r12
+        0x4E800421,                  // bctrl
+        0x7C6903A6,                  // mtctr r3
+        0x4E800420,                  // bctr to the selected stock path
+    };
+    if (!tu75_write_trampoline(title, EditorInteractionStub, stub, sizeof stub / sizeof stub[0])) return false;
+    if (!tu75_install_editor_menu(title)) {
+        tu75_report("Couldn't verify the native Minecraft menu hook.");
+        return false;
+    }
+    const uint32_t branch = tu75_branch(SelectInteraction, EditorInteractionStub, false);
+    tu75_write_instruction(SelectInteraction, branch);
+    return tu75_matches(SelectInteraction, &branch, 1);
 }

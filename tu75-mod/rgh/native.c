@@ -25,11 +25,29 @@ bool tu75_matches(uintptr_t address, const uint32_t *expected, size_t count)
     return true;
 }
 
+bool tu75_write_trampoline(HANDLE title, uintptr_t address, const uint32_t *words, size_t count)
+{
+    const uint32_t zero = 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (!tu75_matches(address + i * sizeof(*words), &zero, 1)) return false;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        if (*XexExecutableModuleHandle != title) return false;
+        tu75_write_instruction(address + i * sizeof(*words), words[i]);
+    }
+    return tu75_matches(address, words, count) && *XexExecutableModuleHandle == title;
+}
+
 bool tu75_server_villager(const void *villager)
 {
     return *(const uintptr_t *)villager == VillagerVtable &&
         pointer_at(villager, EntityLevel) &&
         !((const uint8_t *)pointer_at(villager, EntityLevel))[LevelIsClient];
+}
+
+bool tu75_villager_is_trading(void *villager)
+{
+    return ((bool (*)(void *))(uintptr_t)IsTrading)(villager);
 }
 
 static const int *accessor_at(uintptr_t address)
@@ -52,6 +70,11 @@ static int synched_int(const void *villager, uintptr_t address)
 int tu75_villager_profession(const void *villager)
 {
     return synched_int(villager, ProfessionAccessor);
+}
+
+bool tu75_villager_is_nitwit(const void *villager)
+{
+    return tu75_villager_profession(villager) % ProfessionCount == Nitwit;
 }
 
 int tu75_villager_career(const void *villager)

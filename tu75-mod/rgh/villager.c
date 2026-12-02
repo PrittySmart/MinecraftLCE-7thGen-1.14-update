@@ -13,6 +13,8 @@ enum {
     DispenserAddReturn = 0x828B2148,
     IdleOffersCall = 0x8261A53C,
     RerollCareerBranch = 0x825FF3BC,
+    CheckActiveTrade = 0x82610048,
+    NitwitTradeStub = 0x82C0BB60,
     BlockPosition = 0x8223FC90,
     HasChunkAt = 0x8240A6C0,
     GetBlockId = 0x8240BCB0,
@@ -51,15 +53,20 @@ static bool add_egg_villager(void *level, GameSharedPtr *entity)
     return added;
 }
 
-static bool career_locked(const void *villager)
+static bool career_locked(void *villager)
 {
-    if (pointer_at(villager, TradingPlayer) || int_at(villager, CareerLevel) > 1) return true;
+    if (int_at(villager, CareerLevel) > 1 || tu75_villager_is_trading(villager)) return true;
     const MerchantOffers *offers = pointer_at(villager, Offers);
     if (!offers) return false;
     for (void **offer = offers->first; offer != offers->last; ++offer) {
         if (*offer && int_at(*offer, OfferUses) > 0) return true;
     }
     return false;
+}
+
+static bool skip_stock_trade(void *villager)
+{
+    return tu75_villager_is_nitwit(villager) || tu75_villager_is_trading(villager);
 }
 
 static void choose_workstation(void *villager)
@@ -104,6 +111,8 @@ bool tu75_install_workstations(HANDLE title)
     static const uint32_t add_entity[] = {0x7D8802A6, 0x4820BFF5, 0x9421FF80, 0x7C7F1B78};
     static const uint32_t add_slot[] = {0x8298C910, StockServerAddEntity, 0x82996FF0};
     static const uint32_t from_egg[] = {0x814B00E8, 0x7D4903A6, 0x4E800421};
+    static const uint32_t trade_check[] = {0x7FE3FB78, 0x4BFDCDD1, 0x546B063E, 0x2B0B0000, 0x409A01D0};
+    static const uint32_t is_trading[] = {0x7D8802A6, 0x9181FFF8, 0xFBE1FFF0, 0x9421FF90};
     if (!tu75_matches(MobStepSlot - 8, mob_steps, 5) ||
         !tu75_matches(ServerAddEntitySlot - 4, add_slot, 3) ||
         !tu75_matches(DerivedServerAddEntitySlot - 4, add_slot, 3) ||
@@ -115,7 +124,19 @@ bool tu75_install_workstations(HANDLE title)
         !tu75_matches(EggAddReturn - 12, from_egg, 3) ||
         !tu75_matches(EggBabyAddReturn - 12, from_egg, 3) ||
         !tu75_matches(DispenserAddReturn - 12, from_egg, 3) ||
+        !tu75_matches(CheckActiveTrade - 4, trade_check, sizeof trade_check / sizeof trade_check[0]) ||
+        !tu75_matches(IsTrading, is_trading, sizeof is_trading / sizeof is_trading[0]) ||
         *XexExecutableModuleHandle != title) return false;
+
+    // Reuse the existing no-trade path before the game sets a trading player.
+    const uint32_t hook = (uintptr_t)skip_stock_trade;
+    const uint32_t stub[] = {
+        0x3D800000 | (hook >> 16),    // lis r12, high half
+        0x618C0000 | (hook & 0xFFFF), // ori r12, r12, low half
+        0x7D8903A6,                  // mtctr r12
+        0x4E800420,                  // bctr, retaining the stock return address
+    };
+    if (!tu75_write_trampoline(title, NitwitTradeStub, stub, sizeof stub / sizeof stub[0])) return false;
 
     typedef struct {
         uintptr_t address;
@@ -124,6 +145,7 @@ bool tu75_install_workstations(HANDLE title)
     } Patch;
     const uint32_t nop = 0x60000000;
     const Patch patches[] = {
+        {CheckActiveTrade, trade_check[1], tu75_branch(CheckActiveTrade, NitwitTradeStub, true)},
         {RerollCareerBranch, reroll[3], nop},
         {IdleOffersCall, idle[2], nop},
         {ServerAddEntitySlot, StockServerAddEntity, (uintptr_t)add_egg_villager},

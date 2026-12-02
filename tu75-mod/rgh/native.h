@@ -7,6 +7,7 @@ enum {
     VillagerVtable = 0x8208DA24,
     SetSynchedInt = 0x82224498,
     IsBaby = 0x821E2778,
+    IsTrading = 0x825ECE18,
     ProfessionAccessor = 0x82C7EDF4,
     CareerAccessor = 0x82C7EDF8,
     TradesByProfession = 0x82C7EECC,
@@ -17,7 +18,6 @@ enum {
     EntityData = 0x1F8,
     LevelIsClient = 0x15C,
     VillageTickCountdown = 0x764,
-    TradingPlayer = 0x774,
     Offers = 0x77C,
     MerchantUpdateTimer = 0x780,
     CareerLevel = 0x7A8,
@@ -56,7 +56,16 @@ static inline void write_int(void *object, size_t offset, int value)
 }
 
 bool tu75_matches(uintptr_t address, const uint32_t *expected, size_t count);
+bool tu75_write_trampoline(HANDLE title, uintptr_t address, const uint32_t *words, size_t count);
+
+static inline uint32_t tu75_branch(uintptr_t from, uintptr_t to, bool link)
+{
+    return 0x48000000 | ((to - from) & 0x03FFFFFC) | (uint32_t)link;
+}
+
 bool tu75_server_villager(const void *villager);
+bool tu75_villager_is_trading(void *villager);
+bool tu75_villager_is_nitwit(const void *villager);
 int tu75_career_levels(int profession, int career);
 int tu75_villager_profession(const void *villager);
 int tu75_villager_career(const void *villager);

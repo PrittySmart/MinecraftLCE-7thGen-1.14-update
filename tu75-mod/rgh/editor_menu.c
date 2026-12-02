@@ -202,11 +202,10 @@ bool tu75_editor_menu(HANDLE title, const uint16_t *heading, const uint16_t *tex
 bool tu75_install_editor_menu(HANDLE title)
 {
     static const uint32_t tick_call[] = {0x7E038378, 0x4BF22331, 0x7E038378, 0x4BF08449};
-    static const uint32_t padding[] = {0, 0, 0, 0};
     static const uint32_t scene_case[] = {0x827D2268};
     static const uint32_t scene_init[] = {0x7D8802A6, 0x48383CED, 0x9421FB20, 0x7CBF2B78};
     static const uint32_t navigate[] = {0x7D8802A6, 0x48442471, 0x9421FF30};
-    if (!tu75_matches(FrameTickCall - 4, tick_call, 4) || !tu75_matches(TickBranchStub, padding, 4) ||
+    if (!tu75_matches(FrameTickCall - 4, tick_call, 4) ||
         !tu75_matches(0x827D1994, scene_case, 1) || !tu75_matches(0x8280A970, scene_init, 4) ||
         !tu75_matches(NavigateToScene, navigate, 3) || *XexExecutableModuleHandle != title) return false;
 
@@ -217,11 +216,8 @@ bool tu75_install_editor_menu(HANDLE title)
         0x7D8903A6,                 // mtctr r12
         0x4E800420,                 // bctr, preserving the frame's return address
     };
-    const uint32_t branch = 0x48000001 | ((TickBranchStub - FrameTickCall) & 0x03FFFFFC);
-    for (size_t i = 0; i < sizeof stub / sizeof stub[0]; ++i) {
-        tu75_write_instruction(TickBranchStub + i * sizeof(uint32_t), stub[i]);
-    }
-    if (!tu75_matches(TickBranchStub, stub, 4) || *XexExecutableModuleHandle != title) return false;
+    const uint32_t branch = tu75_branch(FrameTickCall, TickBranchStub, true);
+    if (!tu75_write_trampoline(title, TickBranchStub, stub, sizeof stub / sizeof stub[0])) return false;
     tu75_write_instruction(FrameTickCall, branch);
     return tu75_matches(FrameTickCall, &branch, 1);
 }

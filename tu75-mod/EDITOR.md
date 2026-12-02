@@ -5,7 +5,7 @@ This separate XBGuard module edits a selected villager's profession and trade of
 The editor loads at `0x91550000`, below `ximecore.xex` on kernel 17559. Reboot before replacing the previous editor XEX.
 
 1. Extract the editor ZIP and load `tu75_villager_editor.xex` through XBGuard's Module Explorer.
-2. In your offline world, hold a **golden hoe** and press **LT** on an adult villager. Minecraft opens the trade editor in its own menu. Use **Previous** and **Next** to move between rows. The edit button shows the action for the selected row. Press **B** to close the editor and discard the draft.
+2. In your offline world, hold a **golden hoe** and press **LT** on an adult villager, including a nitwit. Minecraft opens the trade editor in its own menu. Use **Previous** and **Next** to move between rows. The edit button shows the action for the selected row. Press **B** to close the editor and discard the draft.
 3. Select the **Mob Spawner x1 → Mob Spawner x1** row and choose **Add trade**. The spawner row is a placeholder inside the editor. Type `-` on an existing row to remove it.
 4. Choose **Finish** and **Save draft**, then press **LT** with the golden hoe on the same villager to apply it. Interact with an empty hand to view the offers. Save your world to keep the edits.
 
@@ -35,4 +35,4 @@ The numbers on each `trade` row are the **first cost**, **second cost**, **resul
 
 Use `profession 5 0` alone to make the villager a nitwit and clear their offers. Use `profession 0 0` alone to generate the stock offers for a randomly selected career in profession group 0. The same format applies to groups 1–4. With custom trade rows, use a specific career or enter career 0 to select the first career in the group. Omit the profession line to keep the villager's current profession while replacing their offers.
 
-Check `TU75VillagerEditor.log`, usually beside the dashboard executable when loaded through XBGuard. `Installed TU75 villager editor hook.` confirms attachment and `Applied villager edit.` confirms an edit. The hook and native Minecraft menu were verified separately in Xenia. In-world testing and saving on physical RGH hardware are pending.
+Check `TU75VillagerEditor.log`, usually beside the dashboard executable when loaded through XBGuard. `Installed TU75 villager editor hook.` confirms attachment, `Golden hoe selected a villager for editing.` confirms the interaction reached the editor, and `Applied villager edit.` confirms an edit. In-world testing and saving on physical RGH hardware are pending.
