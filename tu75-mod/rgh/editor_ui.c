@@ -1,14 +1,13 @@
 #include "editor_ui.h"
+#include "editor_menu.h"
 
 enum {
     XamGetOverlappedResultOrdinal = 0x1FB,
     XamUserGetSigninStateOrdinal = 0x210,
     XamShowKeyboardOrdinal = 0x2C1,
-    XamShowMessageBoxOrdinal = 0x2CA,
     XamIsUIActiveOrdinal = 0x2EC,
     AnyUser = 0xFE,
     SpawnerId = 52,
-    RowTextChars = 256,
     KeyboardChars = 120,
 };
 
@@ -17,7 +16,6 @@ typedef struct {
     uint32_t user;
     __typeof__(&XamGetOverlappedResult) result;
     __typeof__(&XamIsUIActive) active;
-    __typeof__(&XamShowMessageBoxUI) message;
     __typeof__(&XamShowKeyboardUI) keyboard;
 } EditorDialogs;
 
@@ -72,15 +70,6 @@ static bool finish(const EditorDialogs *dialogs, XAM_OVERLAPPED *request, uint32
     return status == ERROR_SUCCESS && *XexExecutableModuleHandle == dialogs->title;
 }
 
-static bool message_box(const EditorDialogs *dialogs, const uint16_t *title, const uint16_t *text,
-    const uint16_t *const *buttons, uint32_t count, uint32_t focus, uint32_t *choice)
-{
-    XAM_OVERLAPPED request = {0};
-    if (!wait_for_ui(dialogs) || !NT_SUCCESS(NtCreateEvent(&request.event, NULL, 0, 0))) return false;
-    const uint32_t status = dialogs->message(dialogs->user, title, text, count, buttons, focus, 0, choice, &request);
-    return finish(dialogs, &request, status);
-}
-
 static bool keyboard(const EditorDialogs *dialogs, const uint16_t *title, const uint16_t *description,
     const uint16_t *initial, char output[KeyboardChars])
 {
@@ -121,7 +110,7 @@ static void describe_row(WideText *text, const EditorDraft *draft, size_t index)
         append_text(text, u" / ");
         append_number(text, (unsigned)draft->config.career);
     } else if (index > draft->config.trade_count) {
-        append_text(text, u"Add  Mob Spawner x1 -> Mob Spawner x1");
+        append_text(text, u"Mob Spawner x1 -> Mob Spawner x1");
     } else {
         const EditorTrade *row = &draft->config.trades[index - 1];
         append_number(text, (unsigned)index);
@@ -241,12 +230,11 @@ bool tu75_show_editor(HANDLE title, EditorDraft *draft)
         .user = AnyUser,
         .result = (__typeof__(&XamGetOverlappedResult))tu75_export("xam.xex", XamGetOverlappedResultOrdinal),
         .active = (__typeof__(&XamIsUIActive))tu75_export("xam.xex", XamIsUIActiveOrdinal),
-        .message = (__typeof__(&XamShowMessageBoxUI))tu75_export("xam.xex", XamShowMessageBoxOrdinal),
         .keyboard = (__typeof__(&XamShowKeyboardUI))tu75_export("xam.xex", XamShowKeyboardOrdinal),
     };
     const __typeof__(&XamUserGetSigninState) signin =
         (__typeof__(&XamUserGetSigninState))tu75_export("xam.xex", XamUserGetSigninStateOrdinal);
-    if (!dialogs.result || !dialogs.active || !dialogs.message || !dialogs.keyboard) return false;
+    if (!dialogs.result || !dialogs.active || !dialogs.keyboard) return false;
     if (signin) {
         for (uint32_t user = 0; user < 4; ++user) {
             if (signin(user)) {
@@ -256,12 +244,11 @@ bool tu75_show_editor(HANDLE title, EditorDraft *draft)
         }
     }
 
-    static const uint16_t *const buttons[] = {u"Previous", u"Next", u"Edit", u"Finish"};
     size_t selected = 0;
     for (;;) {
         const size_t end = draft->config.trade_count + (draft->config.trade_count < Tu75EditorMaxTrades);
         if (selected > end) selected = end;
-        uint16_t screen[RowTextChars];
+        uint16_t screen[Tu75MenuTextChars];
         screen[0] = 0;
         WideText text = {screen, sizeof screen / sizeof screen[0]};
         size_t first = selected ? selected - 1 : 0;
@@ -269,8 +256,12 @@ bool tu75_show_editor(HANDLE title, EditorDraft *draft)
             append_text(&text, row == selected ? u"> " : u"  ");
             describe_row(&text, draft, row);
         }
+        const uint16_t *edit = u"Edit trade";
+        if (!selected) edit = u"Edit profession";
+        else if (selected > draft->config.trade_count) edit = u"Add trade";
+        const uint16_t *const buttons[] = {u"Previous", u"Next", edit, u"Finish"};
         uint32_t choice;
-        if (!message_box(&dialogs, u"Villager trade editor", screen, buttons, 4, 2, &choice)) return false;
+        if (!tu75_editor_menu(title, u"Villager trade editor", screen, buttons, 4, 2, &choice)) return false;
         if (choice > 3) return false;
         if (choice == 0 && selected) --selected;
         if (choice == 1 && selected < end) ++selected;
@@ -280,7 +271,7 @@ bool tu75_show_editor(HANDLE title, EditorDraft *draft)
         }
         if (choice == 3) {
             static const uint16_t *const finish_buttons[] = {u"Save draft", u"Use preset", u"Discard"};
-            if (!message_box(&dialogs, u"Save villager edit",
+            if (!tu75_editor_menu(title, u"Save villager edit",
                 u"Save the draft or select the preset file. Use the golden hoe on the same villager to apply it.",
                 finish_buttons, 3, 0, &choice)) return false;
             draft->use_preset = choice == 1;

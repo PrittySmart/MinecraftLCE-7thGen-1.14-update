@@ -26,7 +26,7 @@ target_compile_features(tu75_villagers_rgh PRIVATE c_std_17)
 target_compile_options(tu75_villagers_rgh PRIVATE -Wall -Wextra -Werror)
 xsdk_add_plugin(tu75_villagers_rgh BASE ${TU75_WORKSTATION_BASE})
 
-set(TU75_EDITOR_SOURCES rgh/plugin.c rgh/native.c rgh/editor.c rgh/editor_config.c rgh/editor_ui.c)
+set(TU75_EDITOR_SOURCES rgh/plugin.c rgh/native.c rgh/editor.c rgh/editor_config.c rgh/editor_ui.c rgh/editor_menu.c)
 add_library(tu75_villager_editor OBJECT ${TU75_EDITOR_SOURCES})
 target_compile_features(tu75_villager_editor PRIVATE c_std_17)
 target_compile_options(tu75_villager_editor PRIVATE -Wall -Wextra -Werror)

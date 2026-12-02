@@ -1,5 +1,6 @@
 #include "editor.h"
 #include "editor_config.h"
+#include "editor_menu.h"
 #include "editor_ui.h"
 #include "native.h"
 
@@ -368,7 +369,7 @@ bool tu75_install_editor(HANDLE title)
         !tu75_matches(ItemById, item_lookup, 4) || !tu75_matches(MakeRecipe, recipe, 4) ||
         !tu75_matches(ItemId, item_id, 4) || !tu75_matches(0x8234CA64, uuid_read, 3) ||
         !tu75_matches(DestroyOffers, destroy_offers, 4) || !tu75_matches(SetSynchedInt, sync, 4) ||
-        *XexExecutableModuleHandle != title) return false;
+        *XexExecutableModuleHandle != title || !tu75_install_editor_menu(title)) return false;
 
     const uint32_t replacement = (uintptr_t)editor_interact;
     tu75_write_instruction(InteractSlot, replacement);
