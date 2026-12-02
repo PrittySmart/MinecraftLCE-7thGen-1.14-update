@@ -9,8 +9,8 @@ private:
     byte type;
 
 public:
-	ListTag() : Tag(L"") {}
-	ListTag(const wstring &name) : Tag(name) {}
+	ListTag() : Tag(L""), type(TAG_End) {}
+	ListTag(const wstring &name) : Tag(name), type(TAG_End) {}
 
     void write(DataOutput *dos)
 	{
@@ -29,6 +29,18 @@ public:
         type = dis->readByte();
         int size = dis->readInt();
 
+#ifdef XSDK_PORT
+		if (size < 0 || type > TAG_Int_Array || (size != 0 && type == TAG_End)) throw DataFormatError();
+		for (Tag *tag : list) delete tag;
+		list.clear();
+		for (int i = 0; i < size; ++i)
+		{
+			unique_ptr<Tag> tag(Tag::newTag(type, L""));
+			Tag::loadPayload(*tag, dis);
+			list.push_back(tag.get());
+			tag.release();
+		}
+#else
         list.clear();
         for (int i = 0; i < size; i++)
 		{
@@ -36,6 +48,7 @@ public:
             tag->load(dis);
             list.push_back(tag);
         }
+#endif
 	}
 
 	byte getId() { return TAG_List; }
@@ -43,11 +56,11 @@ public:
     wstring toString()
 	{
 		static wchar_t buf[64];
-		swprintf(buf,64,L"%d entries of type %ls",list.size(),Tag::getTagName(type));
+		swprintf(buf,64,L"%d entries of type %ls",size(),Tag::getTagName(type));
 		return wstring( buf );
 	}
 
-    void print(char *prefix, ostream out)
+    void print(const char *prefix, wostream &out)
 	{
         Tag::print(prefix, out);
 

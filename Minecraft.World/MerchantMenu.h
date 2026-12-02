@@ -22,12 +22,18 @@ public:
 
 	static const int ROW1_Y = 24;
 	static const int ROW2_Y = 53;
+#ifdef ENABLE_VILLAGE_PILLAGE
+	static const int TRADE_EXPERIENCE_DATA = 0;
+#endif
 
 
 private:
 	shared_ptr<Merchant> trader;
 	shared_ptr<MerchantContainer> tradeContainer;
 	Level *level;
+#ifdef ENABLE_VILLAGE_PILLAGE
+	int tradeExperience;
+#endif
 
 public:
 	MerchantMenu(shared_ptr<Inventory> inventory, shared_ptr<Merchant> merchant, Level *level);
@@ -38,6 +44,9 @@ public:
 	void slotsChanged(); // 4J used to take a shared_ptr<Container> but wasn't using it, so removed to simplify things
 	void setSelectionHint(int hint);
 	void setData(int id, int value);
+#ifdef ENABLE_VILLAGE_PILLAGE
+	int getTradeExperience();
+#endif
 	bool stillValid(shared_ptr<Player> player);
 	shared_ptr<ItemInstance> quickMoveStack(shared_ptr<Player> player, int slotIndex);
 	void removed(shared_ptr<Player> player);

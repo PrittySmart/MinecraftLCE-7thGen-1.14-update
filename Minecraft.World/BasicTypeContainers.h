@@ -28,16 +28,20 @@ public:
 	static const float MAX_VALUE;
 	static int floatToIntBits( float value )
 	{
-		return *(int *)&value;
+		int bits;
+		memcpy(&bits, &value, sizeof(bits));
+		return bits;
 	}
 	static int floatToRawIntBits( float value )
 	{
-		return *(int *)&value;
+		return floatToIntBits(value);
 	}
 
 	static float intBitsToFloat( int bits )
 	{
-		return *(float *)&bits;
+		float value;
+		memcpy(&value, &bits, sizeof(value));
+		return value;
 	}
 
 	static const float POSITIVE_INFINITY;
@@ -55,16 +59,20 @@ public:
 		return ( a != a );
 #endif
 	}
-	static bool isInfinite( double a ) { return false; /*4J TODO*/ }
+	static bool isInfinite( double ) { return false; /*4J TODO*/ }
 
 	static double longBitsToDouble( __int64 bits )
 	{
-		return *(double *)&bits;
+		double value;
+		memcpy(&value, &bits, sizeof(value));
+		return value;
 	}
 
 	static __int64 doubleToLongBits( double d )
 	{
-		return *(__int64 *)&d;
+		__int64 bits;
+		memcpy(&bits, &d, sizeof(bits));
+		return bits;
 	}
 };
 

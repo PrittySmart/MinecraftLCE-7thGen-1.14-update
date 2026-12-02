@@ -1,10 +1,30 @@
 #pragma once
 
+#ifdef ENABLE_VILLAGE_PILLAGE
+#include "TilePos.h"
+class Villager;
+#endif
+
 class Village
 {
 private:
 	Level *level;
 	vector<shared_ptr<DoorInfo> > doorInfos;
+#ifdef ENABLE_VILLAGE_PILLAGE
+	struct Bed
+	{
+		TilePos head;
+		weak_ptr<Villager> owner;
+
+		Bed(const TilePos &head) : head(head) {}
+	};
+	vector<Bed> beds;
+	int usableBeds;
+	bool hasUnclaimedBed;
+	bool isBedFree(const Bed &bed);
+	void updateBeds();
+	void calcBedInfo();
+#endif
 
 	Pos *accCenter;
 	Pos *center;
@@ -47,6 +67,17 @@ public:
 	Pos *getCenter();
 	int getRadius();
 	int getDoorCount();
+	int getSiteCount();
+#ifdef ENABLE_VILLAGE_PILLAGE
+	bool hasBed(const TilePos &head);
+	void addBed(const TilePos &head, int tick);
+	bool hasBreedingCapacity();
+	bool claimBirthBed(const shared_ptr<Villager> &child);
+	bool claimBed(const TilePos &head, const shared_ptr<Villager> &villager);
+	bool ownsBed(const TilePos &head, const Villager *villager);
+	bool claimNearestBed(const shared_ptr<Villager> &villager, TilePos &head);
+	void releaseBed(const TilePos &head, const Villager *villager);
+#endif
 	int getStableAge();
 	int getPopulationSize();
 	bool isInside(int xx, int yy, int zz);

@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "Villager114/WorkstationRegistry.h"
 #include "net.minecraft.stats.h"
 #include "net.minecraft.locale.h"
 #include "net.minecraft.world.entity.h"
@@ -450,6 +451,9 @@ void Tile::staticCtor()
 	Item::items[Tile::cobbleWall_Id]		= ( new MultiTextureTileItem(cobbleWall_Id - 256, cobbleWall, (int *)WallTile::COBBLE_NAMES, 2) )->setDescriptionId(IDS_TILE_COBBLESTONE_WALL)->setUseDescriptionId(IDS_DESC_COBBLESTONE_WALL);
 	Item::items[Tile::anvil_Id]				= ( new AnvilTileItem(anvil) )->setDescriptionId(IDS_TILE_ANVIL)->setUseDescriptionId(IDS_DESC_ANVIL);
 
+#ifdef ENABLE_VILLAGE_PILLAGE
+	WorkstationRegistry::registerTiles();
+#endif
 
 	for (int i = 0; i < 256; i++)
 	{

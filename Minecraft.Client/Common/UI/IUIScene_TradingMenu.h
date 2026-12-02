@@ -14,6 +14,9 @@ protected:
 	int m_selectedSlot;
 	int m_offersStartIndex;
 	bool m_bHasUpdatedOnce;
+#ifdef ENABLE_VILLAGE_PILLAGE
+	int m_displayedTradeExperience;
+#endif
 
 	eTutorial_State m_previousTutorialState;
 

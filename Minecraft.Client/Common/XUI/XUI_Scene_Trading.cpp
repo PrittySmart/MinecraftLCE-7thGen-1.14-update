@@ -273,13 +273,16 @@ void CXuiSceneTrading::setOfferDescription(const wstring &name, vector<wstring> 
 	wstring desc = L"<font size=\"" + _toString<int>(smallPointer ? 12 :14) + L"\">" + name + L"</font>";
 
 	XUIRect tempXuiRect, xuiRect;
-	HRESULT hr;
 	xuiRect.right = 0;
+	xuiRect.bottom = 0;
 
 	for(AUTO_VAR(it, unformattedStrings.begin()); it != unformattedStrings.end(); ++it)
 	{
-		XuiTextPresenterMeasureText(m_hOfferInfoTextMeasurer, (*it).c_str(), &tempXuiRect);
-		if(tempXuiRect.right > xuiRect.right) xuiRect = tempXuiRect;
+		if (SUCCEEDED(XuiTextPresenterMeasureText(m_hOfferInfoTextMeasurer, (*it).c_str(), &tempXuiRect)))
+		{
+			if (tempXuiRect.right > xuiRect.right) xuiRect.right = tempXuiRect.right;
+			if (tempXuiRect.bottom > xuiRect.bottom) xuiRect.bottom = tempXuiRect.bottom;
+		}
 	}
 
 	// Set size with the new width so that the HTML height check is correct

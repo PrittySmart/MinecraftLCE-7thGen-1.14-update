@@ -1627,16 +1627,22 @@ void PlayerConnection::handleCraftItem(shared_ptr<CraftItemPacket> packet)
 
 void PlayerConnection::handleTradeItem(shared_ptr<TradeItemPacket> packet)
 {
+#ifdef ENABLE_VILLAGE_PILLAGE
+	MerchantMenu *menu = dynamic_cast<MerchantMenu *>(player->containerMenu);
+	if (menu == NULL || menu->containerId != packet->containerId || !menu->stillValid(player)) return;
+#endif
 	if (player->containerMenu->containerId == packet->containerId)
 	{
+#ifndef ENABLE_VILLAGE_PILLAGE
 		MerchantMenu *menu = (MerchantMenu *)player->containerMenu;
+#endif
 
 		MerchantRecipeList *offers = menu->getMerchant()->getOffers(player);
 
 		if(offers)
 		{
 			int selectedShopItem = packet->offer;
-			if( selectedShopItem < offers->size() )
+			if( selectedShopItem >= 0 && static_cast<size_t>(selectedShopItem) < offers->size() )
 			{
 				MerchantRecipe *activeRecipe = offers->at(selectedShopItem);
 				if(!activeRecipe->isDeprecated())
@@ -1649,11 +1655,10 @@ void PlayerConnection::handleTradeItem(shared_ptr<TradeItemPacket> packet)
 					int buyBMatches = player->inventory->countMatches(buyBItem);
 					if( (buyAItem != NULL && buyAMatches >= buyAItem->count) && (buyBItem == NULL || buyBMatches >= buyBItem->count) )
 					{
-						menu->getMerchant()->notifyTrade(activeRecipe);
-
 						// Remove the items we are purchasing with
 						player->inventory->removeResources(buyAItem);
 						player->inventory->removeResources(buyBItem);
+						menu->getMerchant()->notifyTrade(activeRecipe);
 
 						// Add the item we have purchased
 						shared_ptr<ItemInstance> result = activeRecipe->getSellItem()->copy();

@@ -347,7 +347,7 @@ void VillagePieces::VillagePiece::spawnVillagers(Level *level, BoundingBox *chun
 		{
 			spawnedVillagerCount++;
 
-			shared_ptr<Villager> villager = shared_ptr<Villager>(new Villager(level, getVillagerProfession(i)));
+			shared_ptr<Villager> villager = shared_ptr<Villager>(new Villager(level));
 			villager->moveTo(worldX + 0.5, worldY, worldZ + 0.5, 0, 0);
 			level->addEntity(villager);
 		}
@@ -357,11 +357,6 @@ void VillagePieces::VillagePiece::spawnVillagers(Level *level, BoundingBox *chun
 			break;
 		}
 	}
-}
-
-int VillagePieces::VillagePiece::getVillagerProfession(int villagerNumber)
-{
-	return Villager::PROFESSION_FARMER;
 }
 
 int VillagePieces::VillagePiece::biomeBlock(int tile, int data)
@@ -929,11 +924,6 @@ bool VillagePieces::SmallTemple::postProcess(Level *level, Random *random, Bound
 
 }
 
-int VillagePieces::SmallTemple::getVillagerProfession(int villagerNumber)
-{
-	return Villager::PROFESSION_PRIEST;
-}
-
 
 VillagePieces::BookHouse::BookHouse(StartPiece *startPiece, int genDepth, Random *random, BoundingBox *stairsBox, int direction) : VillagePiece(startPiece, genDepth)
 {
@@ -1064,11 +1054,6 @@ bool VillagePieces::BookHouse::postProcess(Level *level, Random *random, Boundin
 
 	return true;
 
-}
-
-int VillagePieces::BookHouse::getVillagerProfession(int villagerNumber)
-{
-	return Villager::PROFESSION_LIBRARIAN;
 }
 
 VillagePieces::SmallHut::SmallHut(StartPiece *startPiece, int genDepth, Random *random, BoundingBox *stairsBox, int direction) : VillagePiece(startPiece, genDepth), lowCeiling(random->nextBoolean()), tablePlacement(random->nextInt(3))
@@ -1302,15 +1287,6 @@ bool VillagePieces::PigHouse::postProcess(Level *level, Random *random, Bounding
 
 	return true;
 
-}
-
-int VillagePieces::PigHouse::getVillagerProfession(int villagerNumber)
-{
-	if (villagerNumber == 0)
-	{
-		return Villager::PROFESSION_BUTCHER;
-	}
-	return Villager::PROFESSION_FARMER;
 }
 
 VillagePieces::TwoRoomHouse::TwoRoomHouse(StartPiece *startPiece, int genDepth, Random *random, BoundingBox *stairsBox, int direction) : VillagePiece(startPiece, genDepth)
@@ -1610,11 +1586,6 @@ bool VillagePieces::Smithy::postProcess(Level *level, Random *random, BoundingBo
 
 	return true;
 
-}
-
-int VillagePieces::Smithy::getVillagerProfession(int villagerNumber)
-{
-	return Villager::PROFESSION_SMITH;
 }
 
 VillagePieces::Farmland::Farmland(StartPiece *startPiece, int genDepth, Random *random, BoundingBox *stairsBox, int direction) : VillagePiece(startPiece, genDepth)

@@ -1,6 +1,8 @@
 #include "stdafx.h"
+#ifndef XSDK_PORT
 #include "FileFilter.h"
 #include "McRegionLevelStorageSource.h"
+#endif
 #include "File.h"
 
 #ifdef __PS3__
@@ -10,8 +12,12 @@
 #include <fios2.h>
 #endif
 
+#ifdef XSDK_PORT
+const wchar_t File::pathSeparator = L'/';
+#else
 const wchar_t File::pathSeparator = L'\\';
-#ifdef _XBOX
+#endif
+#if defined(_XBOX) || defined(__XSDK__)
 const wstring File::pathRoot = L"GAME:"; // Path root after pathSeparator has been removed
 #else
 const wstring File::pathRoot = L""; // Path root after pathSeparator has been removed
@@ -20,7 +26,14 @@ const wstring File::pathRoot = L""; // Path root after pathSeparator has been re
 //Creates a new File instance from a parent abstract pathname and a child pathname string.
 File::File( const File &parent, const wstring& child )
 {
+#ifdef XSDK_PORT
+	m_abstractPathName = parent.getPath();
+	if (!m_abstractPathName.empty() && m_abstractPathName.back() != pathSeparator && m_abstractPathName.back() != L'\\')
+		m_abstractPathName += pathSeparator;
+	m_abstractPathName += child;
+#else
 	m_abstractPathName = parent.getPath() + pathSeparator + child;
+#endif
 }
 
 //Creates a new File instance by converting the given pathname string into an abstract pathname.
@@ -69,7 +82,12 @@ File::File( const wstring& pathname ) //: parent( NULL )
 
 File::File( const wstring& parent, const wstring& child  ) //: m_abstractPathName( child  )
 {
+#ifdef XSDK_PORT
+	const File root(pathRoot.empty() ? File(parent) : File(File(pathRoot), parent));
+	m_abstractPathName = File(root, child).getPath();
+#else
 	m_abstractPathName = pathRoot + pathSeparator + parent + pathSeparator + child;
+#endif
 	//this->parent = new File( parent );
 }
 
@@ -91,6 +109,7 @@ this->parent = NULL;
 }
 */
 
+#ifndef XSDK_PORT
 //Deletes the file or directory denoted by this abstract pathname. If this pathname denotes a directory,
 //then the directory must be empty in order to be deleted.
 //Returns:
@@ -656,6 +675,7 @@ __int64 File::lastModified()
 		return 0l;
 	}
 }
+#endif // XSDK_PORT
 
 const wstring File::getPath() const
 {
@@ -674,8 +694,13 @@ const wstring File::getPath() const
 
 wstring File::getName() const
 {
+#ifdef XSDK_PORT
+	const auto separator = m_abstractPathName.find_last_of(L"/\\");
+	return separator == wstring::npos ? m_abstractPathName : m_abstractPathName.substr(separator + 1);
+#else
 	unsigned int sep = (unsigned int )(m_abstractPathName.find_last_of( this->pathSeparator ));
 	return m_abstractPathName.substr( sep + 1, m_abstractPathName.length() );
+#endif
 }
 
 bool File::eq_test(const File &x, const File &y)

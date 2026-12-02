@@ -6,6 +6,28 @@
 #include "..\..\MultiPlayerLocalPlayer.h"
 #include "..\..\ClientConnection.h"
 #include "IUIScene_TradingMenu.h"
+#ifdef ENABLE_VILLAGE_PILLAGE
+#include "..\..\..\Minecraft.World\Villager114\TradeProgress.h"
+
+namespace
+{
+	wstring tradeProgressLine(int experience)
+	{
+		if (experience < 0) return L"";
+		static const wchar_t *const names[TradeProgress::RankCount] =
+		{
+			L"Novice", L"Apprentice", L"Journeyman", L"Expert", L"Master"
+		};
+		const TradeProgress::Progress progress = TradeProgress::describe(experience);
+		const int segments = 6;
+		const int filled = progress.required == 0 ? segments : progress.earned * segments / progress.required;
+		wstringstream text;
+		text << names[progress.rank] << L" [" << wstring(filled, L'#') << wstring(segments - filled, L'.') << L"]";
+		if (progress.required > 0) text << L" " << progress.earned << L"/" << progress.required << L" XP";
+		return text.str();
+	}
+}
+#endif
 
 IUIScene_TradingMenu::IUIScene_TradingMenu()
 {
@@ -14,6 +36,9 @@ IUIScene_TradingMenu::IUIScene_TradingMenu()
 	m_offersStartIndex = 0;
 	m_menu = NULL;
 	m_bHasUpdatedOnce = false;
+#ifdef ENABLE_VILLAGE_PILLAGE
+	m_displayedTradeExperience = -1;
+#endif
 }
 
 shared_ptr<Merchant> IUIScene_TradingMenu::getMerchant()
@@ -128,7 +153,11 @@ bool IUIScene_TradingMenu::handleKeyDown(int iPad, int iAction, bool bRepeat)
 				changed = true;
 			}
 		}
+#ifdef ENABLE_VILLAGE_PILLAGE
+		else if (m_offersStartIndex + m_selectedSlot + 1 < static_cast<int>(m_activeOffers.size()))
+#else
 		else
+#endif
 		{
 			++m_selectedSlot;
 			changed = true;
@@ -163,7 +192,11 @@ void IUIScene_TradingMenu::handleTick()
 	{
 		offerCount = offers->size();
 
-		if(!m_bHasUpdatedOnce)
+		if (!m_bHasUpdatedOnce
+#ifdef ENABLE_VILLAGE_PILLAGE
+			|| m_displayedTradeExperience != m_menu->getTradeExperience()
+#endif
+			)
 		{
 			updateDisplay();
 		}
@@ -180,6 +213,10 @@ void IUIScene_TradingMenu::updateDisplay()
 	MerchantRecipeList *unfilteredOffers = m_merchant->getOffers(Minecraft::GetInstance()->localplayers[getPad()]);
 	if (unfilteredOffers != NULL)
 	{
+#ifdef ENABLE_VILLAGE_PILLAGE
+		m_displayedTradeExperience = m_menu->getTradeExperience();
+		const wstring rankLine = tradeProgressLine(m_displayedTradeExperience);
+#endif
 		m_activeOffers.clear();
 		int unfilteredIndex = 0;
 		int firstValidTrade = INT_MAX;
@@ -207,11 +244,24 @@ void IUIScene_TradingMenu::updateDisplay()
 			}
 		}
 
+#ifdef ENABLE_VILLAGE_PILLAGE
+		const int visible = static_cast<int>(m_activeOffers.size());
+		if (m_offersStartIndex + DISPLAY_TRADES_COUNT > visible)
+		{
+			m_offersStartIndex = max(0, visible - DISPLAY_TRADES_COUNT);
+		}
+		while (m_selectedSlot > 0 && m_offersStartIndex + m_selectedSlot >= visible)
+		{
+			--m_selectedSlot;
+			moveSelector(false);
+		}
+#else
 		if( (m_offersStartIndex + DISPLAY_TRADES_COUNT) > m_activeOffers.size())
 		{
 			m_offersStartIndex = m_activeOffers.size() - DISPLAY_TRADES_COUNT;
 			if(m_offersStartIndex < 0) m_offersStartIndex = 0;
 		}
+#endif
 
 		for(unsigned int i = 0; i < DISPLAY_TRADES_COUNT; ++i)
 		{
@@ -246,6 +296,13 @@ void IUIScene_TradingMenu::updateDisplay()
 
 			vector<wstring> unformattedStrings;
 			wstring offerDescription = GetItemDescription(activeRecipe->getSellItem(), unformattedStrings);
+#ifdef ENABLE_VILLAGE_PILLAGE
+			if (!rankLine.empty())
+			{
+				unformattedStrings.push_back(rankLine);
+				offerDescription = offerDescription.empty() ? rankLine : rankLine + L"<br />" + offerDescription;
+			}
+#endif
 			setOfferDescription(offerDescription, unformattedStrings);
 			
 			shared_ptr<ItemInstance> buyAItem = activeRecipe->getBuyAItem();
@@ -267,7 +324,7 @@ void IUIScene_TradingMenu::updateDisplay()
 			if(buyAMatches > 0)
 			{
 				setRequest1RedBox(buyAMatches < buyAItem->count);
-				canMake = buyAMatches > buyAItem->count;
+				canMake = buyAMatches >= buyAItem->count;
 			}
 			else
 			{
@@ -279,7 +336,7 @@ void IUIScene_TradingMenu::updateDisplay()
 			if(buyBMatches > 0)
 			{
 				setRequest2RedBox(buyBMatches < buyBItem->count);
-				canMake = canMake && buyBMatches > buyBItem->count;
+				canMake = canMake && buyBMatches >= buyBItem->count;
 			}
 			else
 			{
@@ -300,6 +357,11 @@ void IUIScene_TradingMenu::updateDisplay()
 		else
 		{
 			setTitle(app.GetString(m_merchant->getDisplayName()));
+#ifdef ENABLE_VILLAGE_PILLAGE
+			vector<wstring> rankOnly;
+			if (!rankLine.empty()) rankOnly.push_back(rankLine);
+			setOfferDescription(rankLine, rankOnly);
+#endif
 			setRequest1Name(L"");
 			setRequest2Name(L"");
 			setRequest1RedBox(false);

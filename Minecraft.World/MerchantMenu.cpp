@@ -4,11 +4,17 @@
 #include "net.minecraft.world.item.trading.h"
 #include "net.minecraft.world.level.h"
 #include "MerchantMenu.h"
+#ifdef ENABLE_VILLAGE_PILLAGE
+#include "Villager114/TradeProgress.h"
+#endif
 
 MerchantMenu::MerchantMenu(shared_ptr<Inventory> inventory, shared_ptr<Merchant> merchant, Level *level)
 {
 	trader = merchant;
 	this->level = level;
+#ifdef ENABLE_VILLAGE_PILLAGE
+	tradeExperience = -1;
+#endif
 
 	tradeContainer = shared_ptr<MerchantContainer>( new MerchantContainer(dynamic_pointer_cast<Player>(inventory->player->shared_from_this()), merchant) );
 	addSlot(new Slot(tradeContainer, PAYMENT1_SLOT, SELLSLOT1_X, ROW2_Y));
@@ -41,6 +47,15 @@ void MerchantMenu::addSlotListener(ContainerListener *listener)
 void MerchantMenu::broadcastChanges()
 {
 	AbstractContainerMenu::broadcastChanges();
+#ifdef ENABLE_VILLAGE_PILLAGE
+	if (level->isClientSide) return;
+	const int experience = trader->getTradeExperience();
+	if (experience != tradeExperience)
+	{
+		tradeExperience = experience;
+		sendData(TRADE_EXPERIENCE_DATA, experience);
+	}
+#endif
 }
 
 // 4J used to take a shared_ptr<Container> but wasn't using it, so removed to simplify things
@@ -57,7 +72,20 @@ void MerchantMenu::setSelectionHint(int hint)
 
 void MerchantMenu::setData(int id, int value)
 {
+#ifdef ENABLE_VILLAGE_PILLAGE
+	if (id == TRADE_EXPERIENCE_DATA && level->isClientSide)
+	{
+		tradeExperience = value < 0 ? -1 : TradeProgress::clampExperience(value);
+	}
+#endif
 }
+
+#ifdef ENABLE_VILLAGE_PILLAGE
+int MerchantMenu::getTradeExperience()
+{
+	return tradeExperience;
+}
+#endif
 
 bool MerchantMenu::stillValid(shared_ptr<Player> player)
 {

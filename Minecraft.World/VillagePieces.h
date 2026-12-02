@@ -73,7 +73,6 @@ private:
 		int getAverageGroundHeight(Level *level, BoundingBox *chunkBB);
 		static bool isOkBox(BoundingBox *box, StartPiece *startRoom); // 4J added startRoom param
 		void spawnVillagers(Level *level, BoundingBox *chunkBB, int x, int y, int z, int count);
-		virtual int getVillagerProfession(int villagerNumber);
 		virtual int biomeBlock(int tile, int data);
 		virtual int biomeData(int tile, int data);
 		virtual void placeBlock(Level *level, int block, int data, int x, int y, int z, BoundingBox *chunkBB);
@@ -193,7 +192,6 @@ public:
 
 		static SmallTemple *createPiece(StartPiece *startPiece, list<StructurePiece *> *pieces, Random *random, int footX, int footY, int footZ, int direction, int genDepth);
 		virtual bool postProcess(Level *level, Random *random, BoundingBox *chunkBB);
-		virtual int getVillagerProfession(int villagerNumber);
 	};
 
 public:
@@ -211,7 +209,6 @@ public:
 
 		static BookHouse *createPiece(StartPiece *startPiece, list<StructurePiece *> *pieces, Random *random, int footX, int footY, int footZ, int direction, int genDepth);
 		virtual bool postProcess(Level *level, Random *random, BoundingBox *chunkBB);
-		virtual int getVillagerProfession(int villagerNumber);
 	};
 
 	public:
@@ -248,7 +245,6 @@ public:
 		PigHouse(StartPiece *startPiece, int genDepth, Random *random, BoundingBox *stairsBox, int direction);
 		static PigHouse *createPiece(StartPiece *startPiece, list<StructurePiece *> *pieces, Random *random, int footX, int footY, int footZ, int direction, int genDepth);
 		virtual bool postProcess(Level *level, Random *random, BoundingBox *chunkBB);
-		virtual int getVillagerProfession(int villagerNumber);
 	};
 
 public:
@@ -287,7 +283,6 @@ public:
 		Smithy(StartPiece *startPiece, int genDepth, Random *random, BoundingBox *stairsBox, int direction);
         static Smithy *createPiece(StartPiece *startPiece, list<StructurePiece *> *pieces, Random *random, int footX, int footY, int footZ, int direction, int genDepth);
         virtual bool postProcess(Level *level, Random *random, BoundingBox *chunkBB);
-		virtual int getVillagerProfession(int villagerNumber);
     };
 
 public:

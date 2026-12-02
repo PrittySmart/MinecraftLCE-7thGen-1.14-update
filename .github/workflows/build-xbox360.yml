@@ -8,11 +8,38 @@ on:
     paths:
       - '.github/workflows/build-xbox360.yml'
       - 'xsdk-port/**'
+      - 'Minecraft.Client/Timer.cpp'
+      - 'Minecraft.Client/Timer.h'
+      - 'Minecraft.Client/stdafx.h'
       - 'Minecraft.World/stdafx.h'
+      - 'Minecraft.World/ArrayWithLength.h'
+      - 'Minecraft.World/System.h'
+      - 'Minecraft.World/system.cpp'
+      - 'Minecraft.World/File.cpp'
+      - 'Minecraft.World/File.h'
+      - 'Minecraft.World/*Stream.h'
+      - 'Minecraft.World/*Stream.cpp'
+      - 'Minecraft.World/BasicTypeContainers.h'
+      - 'Minecraft.World/DataInput.h'
+      - 'Minecraft.World/DataOutput.h'
+      - 'Minecraft.World/Nbt*.h'
+      - 'Minecraft.World/NbtIo.cpp'
+      - 'Minecraft.World/*Tag.h'
+      - 'Minecraft.World/Tag.cpp'
       - 'Minecraft.World/Facing.cpp'
       - 'Minecraft.World/Facing.h'
       - 'Minecraft.World/Direction.cpp'
       - 'Minecraft.World/Direction.h'
+      - 'Minecraft.World/Pos.cpp'
+      - 'Minecraft.World/Pos.h'
+      - 'Minecraft.World/Random.*'
+      - 'Minecraft.World/Mth.*'
+      - 'Minecraft.World/*Noise.*'
+      - 'Minecraft.World/Synth.h'
+      - 'Minecraft.World/FlatChunk.*'
+      - 'Minecraft.World/Villager114/TradeProgress.h'
+      - 'Minecraft.World/Villager114/TradeProgressCore.cpp'
+      - 'Minecraft.World/Villager114/TradeProgressSave.cpp'
 
 permissions:
   contents: read
@@ -22,6 +49,8 @@ jobs:
     name: Build real Minecraft source port
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      XSDK_REVISION: 9e6de98f6b5d737bce0fecd2864edae94bdd2637
 
     steps:
       - name: Checkout only ported Minecraft source
@@ -32,11 +61,10 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             xsdk-port/
-            Minecraft.World/stdafx.h
-            Minecraft.World/Facing.cpp
-            Minecraft.World/Facing.h
-            Minecraft.World/Direction.cpp
-            Minecraft.World/Direction.h
+            Minecraft.World/
+            Minecraft.Client/Timer.cpp
+            Minecraft.Client/Timer.h
+            Minecraft.Client/stdafx.h
 
       - name: Install Linux build dependencies
         run: |
@@ -45,18 +73,26 @@ jobs:
             build-essential bison flex texinfo libgmp-dev libmpfr-dev libmpc-dev \
             curl xz-utils patch python3 cmake ninja-build git
 
-      - name: Clone xsdk
-        id: xsdk
+      - name: Test imported world code on the host
         run: |
-          git clone --depth 1 --recursive https://github.com/xenosworks/xsdk.git "$HOME/xsdk"
-          echo "sha=$(git -C "$HOME/xsdk" rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          cmake -S xsdk-port -B build-world-probe -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-world-probe
+          ctest --test-dir build-world-probe --output-on-failure
+
+      - name: Clone xsdk
+        run: |
+          git init "$HOME/xsdk"
+          git -C "$HOME/xsdk" remote add origin https://github.com/xenosworks/xsdk.git
+          git -C "$HOME/xsdk" fetch --depth 1 origin "$XSDK_REVISION"
+          git -C "$HOME/xsdk" checkout --detach FETCH_HEAD
+          git -C "$HOME/xsdk" submodule update --init --recursive --depth 1
 
       - name: Restore xsdk GCC toolchain cache
         id: toolchain-cache
         uses: actions/cache@v6
         with:
           path: ~/xsdk-gcc
-          key: xsdk-gcc-linux-${{ steps.xsdk.outputs.sha }}
+          key: xsdk-gcc-linux-${{ env.XSDK_REVISION }}
 
       - name: Build xsdk GCC toolchain
         if: steps.toolchain-cache.outputs.cache-hit != 'true'
@@ -75,7 +111,7 @@ jobs:
       - name: Build xsdk runtime
         working-directory: /home/runner/xsdk
         run: |
-          make -j"$(nproc)" TOOLCHAIN="$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-"
+          make -j"$(nproc)" build/libxsdk.a TOOLCHAIN="$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-"
 
       - name: Configure real Minecraft port
         run: |
@@ -97,17 +133,15 @@ jobs:
           cat > dist/README.txt <<'EOF'
           Minecraft LCE Xbox 360 - xsdk incremental port
 
-          This build contains real source from Minecraft.World:
-            - Facing.cpp
-            - Direction.cpp
+          This diagnostic runs Minecraft's world geometry, villager trade rules,
+          game tick timer, file streams, and NBT serialization. It verifies a
+          villager NBT round trip using a temporary cache file, checks seeded
+          terrain noise, and generates a superflat chunk.
 
-          On Xbox 360:
-            1. xsdk/vulkan4xenon splash appears.
-            2. GREEN screen = the imported Minecraft.World probe passed.
-            3. RED screen = the imported Minecraft.World probe failed.
-            4. Press Back to exit.
-
-          This is not the full game yet. It is the first real-source port milestone.
+          Copy default.xex to a separate folder and launch it in Aurora's File Manager.
+          Green means the checks passed. Red means a check failed. Press Back to exit.
+          If the renderer cannot open, an Xbox system dialog shows the result.
+          Full Minecraft gameplay requires further platform work.
           EOF
 
       - name: Verify XEX header

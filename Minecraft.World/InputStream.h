@@ -1,4 +1,7 @@
 #pragma once
+#ifdef XSDK_PORT
+#include "ArrayWithLength.h"
+#endif
 using namespace std;
 // 4J Stu - Represents Java standard lib abstract
 

@@ -224,10 +224,10 @@ bool	CGameNetworkManager::StartNetworkGame(Minecraft *minecraft, LPVOID lpParame
 		thread->SetProcessor(CPU_CORE_SERVER);
 		thread->Run();
 
-		ServerReadyWait();
+		const bool serverLoaded = ServerReadyWait();
 		ServerReadyDestroy();
 
-		if( MinecraftServer::serverHalted() ) 
+		if( !serverLoaded || MinecraftServer::serverHalted() )
 			return false;
 
 //		printf("Server ready to go!\n");
@@ -1894,17 +1894,20 @@ char *CGameNetworkManager::GetOnlineName(int playerIdx)
 
 void CGameNetworkManager::ServerReadyCreate(bool create)
 {
+	m_serverLoaded = false;
 	m_hServerReadyEvent = ( create ? ( new C4JThread::Event ) : NULL );
 }
 
-void CGameNetworkManager::ServerReady()
+void CGameNetworkManager::ServerReady(bool loaded)
 {
+	m_serverLoaded = loaded;
 	m_hServerReadyEvent->Set();
 }
 
-void CGameNetworkManager::ServerReadyWait()
+bool CGameNetworkManager::ServerReadyWait()
 {
 	m_hServerReadyEvent->WaitForSignal(INFINITE);
+	return m_serverLoaded;
 }
 
 void CGameNetworkManager::ServerReadyDestroy()

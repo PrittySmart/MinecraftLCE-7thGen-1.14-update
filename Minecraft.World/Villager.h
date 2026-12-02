@@ -4,6 +4,7 @@
 #include "Npc.h"
 #include "Merchant.h"
 #include "ParticleTypes.h"
+#include "TilePos.h"
 
 class Level;
 class Village;
@@ -19,6 +20,7 @@ public:
 	//public static final String comment = "No, I won't 'fix' these! They're fine!! - Notch";
 
 public:
+	static const int PROFESSION_UNEMPLOYED = -1;
 	static const int PROFESSION_FARMER = 0;
 	static const int PROFESSION_LIBRARIAN = 1;
 	static const int PROFESSION_PRIEST = 2;
@@ -34,23 +36,54 @@ private:
 	bool chasing;
 	weak_ptr<Village> village;
 
+	TilePos workstation;
+	bool hasWorkstation;
+	bool professionLocked;
+#ifdef ENABLE_VILLAGE_PILLAGE
+	friend class VillagerRoutineGoal;
+	static const int DATA_SLEEP_DIRECTION_ID = 17;
+	TilePos homeBed;
+	bool hasHomeBed;
+	weak_ptr<Village> homeVillage;
+	__int64 lastRestockDay;
+	int lastRestockShift;
+	int tradeExperience;
+	int unlockedTradeRanks;
+	CompoundTag *unsupportedRoutineData;
+
+	void refreshHomeBed();
+	bool getUsableWorkstation(TilePos &pos);
+	bool canSleepInHomeBed();
+	bool sleepInHomeBed();
+	void holdBedPose();
+	void wakeFromBed();
+	void restockAtWorksite(__int64 day, int shift);
+	void refreshRankOffers();
+#endif
+
 	weak_ptr<Player> tradingPlayer;
 	MerchantRecipeList *offers;
+#ifndef ENABLE_VILLAGE_PILLAGE
 	int updateMerchantTimer;
 	bool addRecipeOnUpdate;
-	int riches;
     wstring lastPlayerTradeName;
+#endif
+	int riches;
 
     bool rewardPlayersOnFirstVillage;
 
 private:
-
-	void _init(int profession);
+	void updateWorkstation();
 
 public:
 	Villager(Level *level);
-	Villager(Level *level, int profession);
 	~Villager();
+#ifdef ENABLE_VILLAGE_PILLAGE
+	void rememberHomeBed(const TilePos &bed);
+	int getSleepDirection();
+	virtual void updateSize(bool isBaby);
+	virtual int getTradeExperience();
+#endif
 
 	virtual bool useNewAi();
 
@@ -100,22 +133,27 @@ public:
 	MerchantRecipeList *getOffers(shared_ptr<Player> forPlayer);
 
 private:
+#ifndef ENABLE_VILLAGE_PILLAGE
 	float baseRecipeChanceMod;
 
 	float getRecipeChance(float baseChance);
 	void addOffers(int addCount);
+#endif
 
 public:
 	void overrideOffers(MerchantRecipeList *recipeList);
 
 private:
+#ifndef ENABLE_VILLAGE_PILLAGE
 	static unordered_map<int, pair<int,int> > MIN_MAX_VALUES;
 	static unordered_map<int, pair<int,int> > MIN_MAX_PRICES;
+#endif
 
 public:
 	static void staticCtor();
 
 private:
+#ifndef ENABLE_VILLAGE_PILLAGE
 	/**
 	* Adds a merchant recipe that trades items for a single ruby.
 	*
@@ -139,9 +177,9 @@ private:
 	*/
 	static void addItemForPurchase(MerchantRecipeList *list, int itemId, Random *random, float likelyHood);
 	static int getPurchaseCost(int itemId, Random *random);
+#endif
 
 public:
-	void finalizeMobSpawn();
 	void setRewardPlayersInVillage();
 	shared_ptr<AgableMob> getBreedOffspring(shared_ptr<AgableMob> target);
 

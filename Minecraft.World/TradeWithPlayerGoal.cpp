@@ -31,11 +31,16 @@ bool TradeWithPlayerGoal::canUse()
 		return false;
 	}
 
+#ifdef ENABLE_VILLAGE_PILLAGE
+	MerchantMenu *menu = dynamic_cast<MerchantMenu *>(trader->containerMenu);
+	if (menu == NULL || menu->getMerchant().get() != static_cast<Merchant *>(mob)) return false;
+#else
 	if (!(trader->containerMenu == trader->inventoryMenu))
 	{
 		// closed container
 		return false;
 	}
+#endif
 
 	return true;
 }
