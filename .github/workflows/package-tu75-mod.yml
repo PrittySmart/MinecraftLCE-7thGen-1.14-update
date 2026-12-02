@@ -10,19 +10,53 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      XSDK_REVISION: 9e6de98f6b5d737bce0fecd2864edae94bdd2637
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
           sparse-checkout: tu75-mod
 
-      - name: Attach patch bundle to its draft
+      - name: Restore xsdk GCC toolchain
+        id: toolchain
+        uses: actions/cache@v6
+        with:
+          path: ~/xsdk-gcc
+          key: xsdk-gcc-linux-${{ env.XSDK_REVISION }}
+
+      - name: Clone xsdk
+        run: |
+          git init "$HOME/xsdk"
+          git -C "$HOME/xsdk" remote add origin https://github.com/xenosworks/xsdk.git
+          git -C "$HOME/xsdk" fetch --depth 1 origin "$XSDK_REVISION"
+          git -C "$HOME/xsdk" checkout --detach FETCH_HEAD
+          git -C "$HOME/xsdk" submodule update --init --recursive --depth 1
+
+      - name: Build xsdk GCC toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bison flex texinfo libgmp-dev libmpfr-dev libmpc-dev curl xz-utils patch
+          cd "$HOME/xsdk"
+          PREFIX="$HOME/xsdk-gcc" WORK="$HOME/xsdk-gcc-work" JOBS="$(nproc)" bash tools/toolchain/build.sh
+
+      - name: Build native RGH module and launcher
+        run: |
+          make -C "$HOME/xsdk" -j"$(nproc)" build/libxsdk.a build/libxsdk_plugin.a \
+            TOOLCHAIN="$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-"
+          cmake -S tu75-mod -B build-tu75 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$HOME/xsdk/cmake/xsdk.cmake" -DXSDK_TOOLCHAIN="$HOME/xsdk-gcc"
+          cmake --build build-tu75
+
+      - name: Attach Xenia and RGH bundles to their draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME#xbox360/}"
-          release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish)
+          release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish,assets)
           jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' <<< "$release"
 
           archive="$RUNNER_TEMP/Minecraft-$tag-xenia.zip"
@@ -30,4 +64,36 @@ jobs:
             cd tu75-mod
             zip -q "$archive" '584111F7 - Minecraft TU75 Villager Offers.patch.toml' README.md
           )
-          gh release upload "$tag" "$archive" --repo "$GITHUB_REPOSITORY"
+
+          rgh_archive="$RUNNER_TEMP/Minecraft-$tag-rgh.zip"
+          stage="$RUNNER_TEMP/rgh"
+          mkdir -p "$stage/licenses"
+          cp build-tu75/{EnableTU75Villagers,tu75_villagers_rgh}.xex "$stage/"
+          cp tu75-mod/README.md "$stage/"
+          cp "$HOME/xsdk/LICENSE" "$stage/licenses/xsdk-LICENSE.txt"
+          cp "$HOME/xsdk/THIRD_PARTY_NOTICES.md" "$stage/licenses/"
+          newlib=newlib-4.6.0.20260123
+          tarball="$RUNNER_TEMP/$newlib.tar.gz"
+          curl -fsSL --retry 3 "https://sourceware.org/pub/newlib/$newlib.tar.gz" -o "$tarball"
+          printf '6ff27e3bf022666f43f7802255be680eeff722ac181b1725d21e2e8318604ee3  %s\n' "$tarball" | sha256sum -c
+          tar -xOzf "$tarball" "$newlib/COPYING.NEWLIB" > "$stage/licenses/COPYING.NEWLIB"
+          (
+            cd "$stage"
+            python3 - <<'PY'
+          import struct
+          from pathlib import Path
+
+          for name, system_dll in (("EnableTU75Villagers.xex", False), ("tu75_villagers_rgh.xex", True)):
+              header = Path(name).read_bytes()[:24]
+              assert header[:4] == b"XEX2", name
+              assert bool(struct.unpack_from(">I", header, 4)[0] & 2) == system_dll, name
+          PY
+            sha256sum ./*.xex > SHA256SUMS
+            zip -qr "$rgh_archive" .
+          )
+          for asset in "$archive" "$rgh_archive"; do
+            if ! jq -e --arg name "$(basename "$asset")" \
+                 '.assets[] | select(.name == $name and .state == "uploaded")' <<< "$release" >/dev/null; then
+              gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY"
+            fi
+          done

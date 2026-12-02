@@ -4,19 +4,31 @@ This mod targets the original XBLA title `584111F7`, media `7CD33B56`, with TU75
 
 The first patch changes the default stock of newly created merchant offers from 7 to 16. It changes one instruction in the default recipe initializer. Offers with an explicit limit continue to use that limit. Existing saved offers retain their saved stock. The mod uses the stock item IDs and save format.
 
+## Xbox 360 RGH
+
+Use an RGH console running DashLaunch and your installed XBLA Minecraft with TU75 active. The bundle includes a launcher and a native patch module. The launcher calls DashLaunch to keep the module loaded while you switch from Aurora to Minecraft.
+
+1. Extract the RGH ZIP to its own folder on the console. Keep `EnableTU75Villagers.xex` and `tu75_villagers_rgh.xex` together.
+2. Open `EnableTU75Villagers.xex` from Aurora's File Manager. When it says **Armed**, close the message and start Minecraft normally with TU75 enabled.
+3. After Minecraft starts, check `TU75Villagers.log` in the extracted folder. A successful run reports `Applied TU75 trade patch. New default offers have 16 uses.` If the loader itself reports an error, check `EnableTU75Villagers.log`.
+
+The module checks the running title ID, media ID, TU version, image layout and the original instructions before changing one byte. It handles the first Minecraft launch after arming. Run the launcher again for another session. Exiting Minecraft clears the applied change in memory. Rebooting also clears any pending module. A world saved after generating patched offers may keep their saved limits.
+
+The RGH build uses an existing DashLaunch installation. You can start it on the console without a Windows PC. The build targets a module address in the system plugin range free on kernel 17559. The patch logic was verified in Xenia against the original TU75 executable. The DashLaunch session handoff and writes on physical hardware still need a console test.
+
 ## Xenia Canary
 
 1. Install your complete copy of the Xbox 360 game and its matching TU75 in Xenia. Enable title updates.
 2. Copy the `.patch.toml` file into the `patches` folder under Xenia's storage root. Enable `apply_patches`, then restart the game.
 3. Look for `TU75 Villagers - 16 uses for new default offers` in the Xenia log. Restart with `is_enabled = false` or remove the patch file to restore the stock default. Any offers saved while the patch was enabled can retain their saved limit.
 
-The ZIP contains the patch and these instructions. It requires an existing game installation. Xenia loaded the original TU75 executable and the expected instruction changed from `39600007` to `39600010`. The adjacent instructions matched the stock image. The game reached its startup screens in a separate run with the patch enabled and the missing base resources staged locally. In-game trading and loading a mod through Aurora on original hardware still need verification. Workstations, employment, and XP levels are still pending.
+The Xenia ZIP contains the patch and these instructions. Xenia loaded the original TU75 executable and the expected instruction changed from `39600007` to `39600010`. The adjacent instructions matched the stock image. The game reached its main menu with the patch enabled and the missing base resources staged locally. In-game trading, workstations, employment, and XP levels are still pending.
 
 ## Loader development
 
-`plugin.c` is a read-only DLL entry check for a future console loader. It verifies the running title, media and version via Xam. It is independent of the Xenia patch. The Linux Xenia Canary plugin loader used in development logged a successful attachment and then aborted. Use the `.patch.toml` route for this release.
+`rgh/launcher.c` is the Aurora entry point and `rgh/plugin.c` applies the session patch. `TU75_XENIA_ATTACH_TEST=ON` builds a synchronous test entry point for the same patch routine without DashLaunch. The Linux Xenia Canary plugin loader used in development can abort after attachment. For Xenia gameplay, install the `.patch.toml` file.
 
-To cross-build the check, use xsdk commit `9e6de98f6b5d737bce0fecd2864edae94bdd2637`. Build the SDK runtime and `build/libxsdk_plugin.a`, then configure from the repository root.
+To cross-build the RGH bundle, use xsdk commit `9e6de98f6b5d737bce0fecd2864edae94bdd2637`. Build `build/libxsdk.a` and `build/libxsdk_plugin.a`, then configure from the repository root.
 
 ```sh
 cmake -S tu75-mod -B build-tu75-mod -G Ninja \
