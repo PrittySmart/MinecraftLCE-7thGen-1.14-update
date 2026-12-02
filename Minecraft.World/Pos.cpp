@@ -41,7 +41,8 @@ bool Pos::equals(void *other)
 //@Override
 int Pos::hashCode()
 {
-	return x + (z << 8) + (y << 16);
+	return static_cast<int>(static_cast<unsigned int>(x) +
+		(static_cast<unsigned int>(z) << 8) + (static_cast<unsigned int>(y) << 16));
 }
 
 int Pos::compareTo(Pos *pos)
@@ -123,7 +124,7 @@ Pos *Pos::west()
 
 Pos *Pos::west(int steps)
 {
-	return new Pos(x - 1, y, z);
+	return new Pos(x - steps, y, z);
 }
 
 Pos *Pos::east()

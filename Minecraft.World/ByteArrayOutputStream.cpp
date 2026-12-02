@@ -55,10 +55,14 @@ void ByteArrayOutputStream::write(byteArray b, unsigned int offset, unsigned int
 
 	// If we will fill the buffer we need to make it bigger
 	if( count + length >=  buf.length )
-		buf.resize( max( count + length + 1, buf.length * 2 ) );
+		buf.resize((std::max)(count + length + 1, buf.length * 2));
 
+	if (length == 0) return;
+#ifdef XSDK_PORT
+	memcpy(buf.data + count, b.data + offset, length);
+#else
 	XMemCpy( &buf[count], &b[offset], length );
-	//std::copy( b->data+offset, b->data+offset+length, buf->data + count ); // Or this instead?
+#endif
 
 	count += length;
 }
@@ -74,6 +78,7 @@ void ByteArrayOutputStream::close()
 //the current contents of this output stream, as a byte array.
 byteArray ByteArrayOutputStream::toByteArray()
 {
+	if (count == 0) return byteArray();
 	byteArray out(count);
 	memcpy(out.data,buf.data,count);
 	return out;

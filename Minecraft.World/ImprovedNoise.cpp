@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "ArrayWithLength.h"
+#include "Random.h"
 #include "ImprovedNoise.h"
 
 ImprovedNoise::ImprovedNoise()

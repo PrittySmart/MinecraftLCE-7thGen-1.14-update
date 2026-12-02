@@ -14,6 +14,9 @@ public:
 
 protected:
 	virtual int prepareArmor(shared_ptr<Mob> villager, int layer, float a);
+#ifdef ENABLE_VILLAGE_PILLAGE
+	virtual void setupRotations(shared_ptr<Mob> mob, float bob, float bodyRot, float a);
+#endif
 
 public:
 	virtual void render(shared_ptr<Entity> mob, double x, double y, double z, float rot, float a);

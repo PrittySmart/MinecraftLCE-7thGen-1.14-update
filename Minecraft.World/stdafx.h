@@ -10,6 +10,12 @@
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
+#include <algorithm>
+#include <climits>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 #ifndef PI
 #define PI 3.14159265358979323846
@@ -17,6 +23,14 @@
 
 typedef long long __int64;
 typedef unsigned long long __uint64;
+typedef unsigned char byte;
+typedef uint16_t WCHAR;
+typedef uint64_t PlayerUID;
+using std::shared_ptr;
+using std::unordered_map;
+using std::wstring;
+
+#define AUTO_VAR(_var, _val) auto _var = _val
 
 #else // XSDK_PORT
 

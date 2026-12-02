@@ -4,6 +4,10 @@
 
 class ByteArrayTag : public Tag
 {
+#ifdef XSDK_PORT
+	// Constructor arguments are borrowed. This owns decoded or copied data.
+	unique_ptr<byte[]> ownedData;
+#endif
 public:
 	byteArray data;
 	
@@ -19,10 +23,18 @@ public:
 	void load(DataInput *dis)
 	{
 		int length = dis->readInt();
+#ifdef XSDK_PORT
+		if (length < 0) throw DataFormatError();
+		if (NbtReadLimits *limits = dis->nbtLimits()) limits->consumeArray(length, sizeof(byte));
+		ownedData.reset(length != 0 ? new byte[length] : NULL);
+		data = byteArray(ownedData.get(), length);
+		if (!dis->readFully(data)) throw DataFormatError();
+#else
 		
 		if ( data.data ) delete[] data.data;
 		data  = byteArray(length);
 		dis->readFully(data);
+#endif
 	}
 
 	byte getId() { return TAG_Byte_Array; }
@@ -30,7 +42,7 @@ public:
 	wstring toString()
 	{
 		static wchar_t buf[32];
-		swprintf(buf, 32, L"[%d bytes]",data.length);
+		swprintf(buf, 32, L"[%u bytes]",data.length);
 		return wstring( buf );
 	}
 
@@ -46,8 +58,17 @@ public:
 
 	Tag *copy()
 	{
+#ifdef XSDK_PORT
+		unique_ptr<ByteArrayTag> result(new ByteArrayTag(getName()));
+		if (data.length == 0) return result.release();
+		result->ownedData.reset(new byte[data.length]);
+		result->data = byteArray(result->ownedData.get(), data.length);
+		System::arraycopy(data, 0, &result->data, 0, data.length);
+		return result.release();
+#else
 		byteArray cp = byteArray(data.length);
 		System::arraycopy(data, 0, &cp, 0, data.length);
 		return new ByteArrayTag(getName(), cp);
+#endif
 	}
 };

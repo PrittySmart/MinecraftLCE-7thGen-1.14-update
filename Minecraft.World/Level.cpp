@@ -558,6 +558,21 @@ BiomeSource *Level::getBiomeSource()
 	return dimension->biomeSource;
 }
 
+void Level::loadVillages(int dimensionId)
+{
+	const wstring id = Villages::fileIdForDimension(dimensionId);
+	villages = dynamic_pointer_cast<Villages>(savedDataStorage->get(typeid(Villages), id));
+	if (villages == NULL)
+	{
+		villages = shared_ptr<Villages>(new Villages(this, id));
+		savedDataStorage->set(id, villages);
+	}
+	else
+	{
+		villages->setLevel(this);
+	}
+}
+
 Level::Level(shared_ptr<LevelStorage> levelStorage, const wstring& name, Dimension *dimension, LevelSettings *levelSettings, bool doCreateChunkSource)
 	: seaLevel(constSeaLevel)
 {
@@ -568,17 +583,7 @@ Level::Level(shared_ptr<LevelStorage> levelStorage, const wstring& name, Dimensi
 	if( !this->levelData->useNewSeaLevel() ) seaLevel = Level::genDepth / 2;		// 4J added - sea level is one unit lower since 1.8.2, maintain older height for old levels
 	this->savedDataStorage = new SavedDataStorage(levelStorage.get());
 
-	shared_ptr<Villages> savedVillages = dynamic_pointer_cast<Villages>(savedDataStorage->get(typeid(Villages), Villages::VILLAGE_FILE_ID));
-	if (savedVillages == NULL)
-	{
-		villages = shared_ptr<Villages>(new Villages(this));
-		savedDataStorage->set(Villages::VILLAGE_FILE_ID, villages);
-	}
-	else
-	{
-		villages = savedVillages;
-		villages->setLevel(this);
-	}
+	loadVillages(dimension->id);
 
 	dimension->init(this);
 	chunkSource = NULL;	// 4J - added flag so chunk source can be called from derived class instead
@@ -597,17 +602,7 @@ Level::Level(Level *level, Dimension *dimension)
 	if( !this->levelData->useNewSeaLevel() ) seaLevel = Level::genDepth / 2;		// 4J added - sea level is one unit lower since 1.8.2, maintain older height for old levels
 	this->savedDataStorage = new SavedDataStorage( levelStorage.get() );
 	
-	shared_ptr<Villages> savedVillages = dynamic_pointer_cast<Villages>(savedDataStorage->get(typeid(Villages), Villages::VILLAGE_FILE_ID));
-	if (savedVillages == NULL)
-	{
-		villages = shared_ptr<Villages>(new Villages(this));
-		savedDataStorage->set(Villages::VILLAGE_FILE_ID, villages);
-	}
-	else
-	{
-		villages = savedVillages;
-		villages->setLevel(this);
-	}
+	loadVillages(dimension->id);
 
 	this->dimension = dimension;
 	dimension->init(this);
@@ -636,17 +631,7 @@ void Level::_init(shared_ptr<LevelStorage>levelStorage, const wstring& levelName
 	this->levelStorage = levelStorage;//shared_ptr<LevelStorage>(levelStorage);
 	this->savedDataStorage = new SavedDataStorage(levelStorage.get());
 
-	shared_ptr<Villages> savedVillages = dynamic_pointer_cast<Villages>(savedDataStorage->get(typeid(Villages), Villages::VILLAGE_FILE_ID));
-	if (savedVillages == NULL)
-	{
-		villages = shared_ptr<Villages>(new Villages(this));
-		savedDataStorage->set(Villages::VILLAGE_FILE_ID, villages);
-	}
-	else
-	{
-		villages = savedVillages;
-		villages->setLevel(this);
-	}
+	loadVillages(fixedDimension != NULL ? fixedDimension->id : 0);
 
 	levelData = levelStorage->prepareLevel();
 	isNew = levelData == NULL;

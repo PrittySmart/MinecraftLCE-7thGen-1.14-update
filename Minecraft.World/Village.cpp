@@ -7,6 +7,7 @@
 #include "net.minecraft.world.phys.h"
 #include "BasicTypeContainers.h"
 #include "Village.h"
+#include "Villager114/VillagePoi.h"
 
 Village::Aggressor::Aggressor(shared_ptr<Mob> mob, int timeStamp)
 {
@@ -24,6 +25,10 @@ Village::Village()
 	populationSize = 0;
 	golemCount = 0;
 	noBreedTimer = 0;
+#ifdef ENABLE_VILLAGE_PILLAGE
+	usableBeds = 0;
+	hasUnclaimedBed = false;
+#endif
 
 	level = NULL;
 }
@@ -38,6 +43,10 @@ Village::Village(Level *level)
 	populationSize = 0;
 	golemCount = 0;
 	noBreedTimer = 0;
+#ifdef ENABLE_VILLAGE_PILLAGE
+	usableBeds = 0;
+	hasUnclaimedBed = false;
+#endif
 
 	this->level = level;
 }
@@ -60,13 +69,17 @@ void Village::setLevel(Level *level)
 void Village::tick(int tick)
 {
 	this->_tick = tick;
+#ifdef ENABLE_VILLAGE_PILLAGE
+	if (tick % 20 == 0) updateBeds();
+#else
 	updateDoors();
+#endif
 	updateAggressors();
 	if (tick % 20 == 0) countPopulation();
 	if (tick % 30 == 0) countGolem();
 
 	int idealGolemCount = populationSize / 10;
-	if (golemCount < idealGolemCount && doorInfos.size() > 20 && level->random->nextInt(7000) == 0)
+	if (golemCount < idealGolemCount && getSiteCount() > 20 && level->random->nextInt(7000) == 0)
 	{
 		Vec3 *spawnPos = findRandomSpawnPos(center->x, center->y, center->z, 2, 4, 2);
 		if (spawnPos != NULL)
@@ -130,8 +143,25 @@ void Village::countGolem()
 
 void Village::countPopulation()
 {
-	vector<shared_ptr<Entity> > *villagers = level->getEntitiesOfClass(typeid(Villager), AABB::newTemp(center->x - radius, center->y - 4, center->z - radius, center->x + radius, center->y + 4, center->z + radius));
+#ifdef ENABLE_VILLAGE_PILLAGE
+	const int height = radius;
+#else
+	const int height = 4;
+#endif
+	vector<shared_ptr<Entity> > *villagers = level->getEntitiesOfClass(typeid(Villager), AABB::newTemp(center->x - radius, center->y - height, center->z - radius, center->x + radius, center->y + height, center->z + radius));
+#ifdef ENABLE_VILLAGE_PILLAGE
+	populationSize = 0;
+	for (AUTO_VAR(it, villagers->begin()); it != villagers->end(); ++it)
+	{
+		Entity *villager = it->get();
+		if (villager->isAlive() && isInside(Mth::floor(villager->x), Mth::floor(villager->y), Mth::floor(villager->z)))
+		{
+			++populationSize;
+		}
+	}
+#else
 	populationSize = villagers->size();
+#endif
 	delete villagers;
 
 	if (populationSize == 0)
@@ -155,6 +185,169 @@ int Village::getDoorCount()
 {
 	return doorInfos.size();
 }
+
+int Village::getSiteCount()
+{
+#ifdef ENABLE_VILLAGE_PILLAGE
+	return beds.size();
+#else
+	return getDoorCount();
+#endif
+}
+
+#ifdef ENABLE_VILLAGE_PILLAGE
+
+bool Village::hasBed(const TilePos &head)
+{
+	for (AUTO_VAR(it, beds.begin()); it != beds.end(); ++it)
+	{
+		if (TilePos::eq_test(it->head, head)) return true;
+	}
+	return false;
+}
+
+void Village::addBed(const TilePos &head, int tick)
+{
+	beds.push_back(Bed(head));
+	calcBedInfo();
+	stableSince = tick;
+}
+
+void Village::updateBeds()
+{
+	const size_t previousCount = beds.size();
+	usableBeds = 0;
+	hasUnclaimedBed = false;
+	for (AUTO_VAR(it, beds.begin()); it != beds.end(); )
+	{
+		const VillagePoi::BedState state = VillagePoi::bedState(level, it->head);
+		if (state == VillagePoi::Missing)
+		{
+			it = beds.erase(it);
+		}
+		else
+		{
+			if (state == VillagePoi::Free)
+			{
+				++usableBeds;
+				hasUnclaimedBed = hasUnclaimedBed || isBedFree(*it);
+			}
+			++it;
+		}
+	}
+	if (beds.size() != previousCount) calcBedInfo();
+}
+
+void Village::calcBedInfo()
+{
+	if (beds.empty())
+	{
+		center->set(0, 0, 0);
+		radius = 0;
+		return;
+	}
+
+	__int64 x = 0, y = 0, z = 0;
+	for (AUTO_VAR(it, beds.begin()); it != beds.end(); ++it)
+	{
+		x += it->head.x;
+		y += it->head.y;
+		z += it->head.z;
+	}
+	const int count = static_cast<int>(beds.size());
+	center->set(static_cast<int>(x / count), static_cast<int>(y / count), static_cast<int>(z / count));
+
+	double farthest = 0;
+	for (AUTO_VAR(it, beds.begin()); it != beds.end(); ++it)
+	{
+		const double dx = it->head.x - center->x;
+		const double dy = it->head.y - center->y;
+		const double dz = it->head.z - center->z;
+		const double distance = dx * dx + dy * dy + dz * dz;
+		if (distance > farthest) farthest = distance;
+	}
+	radius = static_cast<int>(sqrt(farthest)) + 1;
+	if (radius < Villages::MaxDoorDist) radius = Villages::MaxDoorDist;
+}
+
+bool Village::isBedFree(const Bed &bed)
+{
+	shared_ptr<Villager> owner = bed.owner.lock();
+	return owner == NULL || !owner->isAlive() || owner->level != level ||
+		!isInside(Mth::floor(owner->x), Mth::floor(owner->y), Mth::floor(owner->z));
+}
+
+bool Village::hasBreedingCapacity()
+{
+	return hasUnclaimedBed && usableBeds > populationSize;
+}
+
+bool Village::claimBirthBed(const shared_ptr<Villager> &child)
+{
+	// Refresh immediately so two breeding pairs cannot use the last bed in the same tick.
+	updateBeds();
+	countPopulation();
+	if (!hasBreedingCapacity()) return false;
+	TilePos head(0, 0, 0);
+	if (!claimNearestBed(child, head)) return false;
+	child->rememberHomeBed(head);
+	return true;
+}
+
+bool Village::claimBed(const TilePos &head, const shared_ptr<Villager> &villager)
+{
+	for (AUTO_VAR(it, beds.begin()); it != beds.end(); ++it)
+	{
+		if (!TilePos::eq_test(it->head, head)) continue;
+		if (it->owner.lock() != villager && !isBedFree(*it)) return false;
+		it->owner = villager;
+		return true;
+	}
+	return false;
+}
+
+bool Village::claimNearestBed(const shared_ptr<Villager> &villager, TilePos &head)
+{
+	Bed *closest = NULL;
+	double bestDistance = Double::MAX_VALUE;
+	for (AUTO_VAR(it, beds.begin()); it != beds.end(); ++it)
+	{
+		const double dx = it->head.x + 0.5 - villager->x;
+		const double dy = it->head.y - villager->y;
+		const double dz = it->head.z + 0.5 - villager->z;
+		const double distance = dx * dx + dy * dy + dz * dz;
+		if (distance >= bestDistance || !isBedFree(*it) || VillagePoi::bedState(level, it->head) != VillagePoi::Free) continue;
+		closest = &*it;
+		bestDistance = distance;
+	}
+	if (closest == NULL) return false;
+	closest->owner = villager;
+	head = closest->head;
+	return true;
+}
+
+bool Village::ownsBed(const TilePos &head, const Villager *villager)
+{
+	for (AUTO_VAR(it, beds.begin()); it != beds.end(); ++it)
+	{
+		if (TilePos::eq_test(it->head, head)) return it->owner.lock().get() == villager;
+	}
+	return false;
+}
+
+void Village::releaseBed(const TilePos &head, const Villager *villager)
+{
+	for (AUTO_VAR(it, beds.begin()); it != beds.end(); ++it)
+	{
+		if (TilePos::eq_test(it->head, head) && it->owner.lock().get() == villager)
+		{
+			it->owner.reset();
+			return;
+		}
+	}
+}
+
+#endif
 
 int Village::getStableAge()
 {
@@ -245,7 +438,7 @@ void Village::addDoorInfo(shared_ptr<DoorInfo> di)
 
 bool Village::canRemove()
 {
-	return doorInfos.empty();
+	return getSiteCount() == 0;
 }
 
 void Village::addAggressor(shared_ptr<Mob> mob)
@@ -415,6 +608,7 @@ bool Village::isVeryBadStanding(const wstring playerName)
 
 void Village::readAdditionalSaveData(CompoundTag *tag)
 {
+#ifndef ENABLE_VILLAGE_PILLAGE
 	populationSize = tag->getInt(L"PopSize");
 	radius = tag->getInt(L"Radius");
 	golemCount = tag->getInt(L"Golems");
@@ -427,7 +621,27 @@ void Village::readAdditionalSaveData(CompoundTag *tag)
 	accCenter->x = tag->getInt(L"ACX");
 	accCenter->y = tag->getInt(L"ACY");
 	accCenter->z = tag->getInt(L"ACZ");
+#else
+	if (dynamic_cast<IntTag *>(tag->get(L"Stable")) != NULL) stableSince = tag->getInt(L"Stable");
+	if (dynamic_cast<IntTag *>(tag->get(L"Tick")) != NULL) _tick = tag->getInt(L"Tick");
+	if (dynamic_cast<IntTag *>(tag->get(L"MTick")) != NULL) noBreedTimer = tag->getInt(L"MTick");
+#endif
 
+#ifdef ENABLE_VILLAGE_PILLAGE
+	ListTag<Tag> *bedTags = dynamic_cast<ListTag<Tag> *>(tag->get(L"Beds"));
+	if (bedTags != NULL)
+	{
+		for (int i = 0; i < bedTags->size(); ++i)
+		{
+			TilePos head(0, 0, 0);
+			if (VillagePoi::loadPosition(dynamic_cast<CompoundTag *>(bedTags->get(i)), head) && !hasBed(head))
+			{
+				beds.push_back(Bed(head));
+			}
+		}
+	}
+	calcBedInfo();
+#else
 	ListTag<CompoundTag> *doorTags = (ListTag<CompoundTag> *) tag->getList(L"Doors");
 	for (int i = 0; i < doorTags->size(); i++)
 	{
@@ -436,30 +650,52 @@ void Village::readAdditionalSaveData(CompoundTag *tag)
 		shared_ptr<DoorInfo> door = shared_ptr<DoorInfo>(new DoorInfo(dTag->getInt(L"X"), dTag->getInt(L"Y"), dTag->getInt(L"Z"), dTag->getInt(L"IDX"), dTag->getInt(L"IDZ"), dTag->getInt(L"TS")));
 		doorInfos.push_back(door);
 	}
+#endif
 
+#ifdef ENABLE_VILLAGE_PILLAGE
+	ListTag<Tag> *playerTags = dynamic_cast<ListTag<Tag> *>(tag->get(L"Players"));
+	if (playerTags == NULL) return;
+#else
 	ListTag<CompoundTag> *playerTags = (ListTag<CompoundTag> *) tag->getList(L"Players");
+#endif
 	for (int i = 0; i < playerTags->size(); i++)
 	{
+#ifdef ENABLE_VILLAGE_PILLAGE
+		CompoundTag *pTag = dynamic_cast<CompoundTag *>(playerTags->get(i));
+		if (pTag == NULL || dynamic_cast<StringTag *>(pTag->get(L"Name")) == NULL ||
+			dynamic_cast<IntTag *>(pTag->get(L"S")) == NULL) continue;
+#else
 		CompoundTag *pTag = playerTags->get(i);
+#endif
 		playerStanding.insert(pair<wstring,int>(pTag->getString(L"Name"), pTag->getInt(L"S")));
 	}
 }
 
 void Village::addAdditonalSaveData(CompoundTag *tag)
 {
-	tag->putInt(L"PopSize", populationSize);
-	tag->putInt(L"Radius", radius);
-	tag->putInt(L"Golems", golemCount);
 	tag->putInt(L"Stable", stableSince);
 	tag->putInt(L"Tick", _tick);
 	tag->putInt(L"MTick", noBreedTimer);
+#ifndef ENABLE_VILLAGE_PILLAGE
+	tag->putInt(L"PopSize", populationSize);
+	tag->putInt(L"Radius", radius);
+	tag->putInt(L"Golems", golemCount);
 	tag->putInt(L"CX", center->x);
 	tag->putInt(L"CY", center->y);
 	tag->putInt(L"CZ", center->z);
 	tag->putInt(L"ACX", accCenter->x);
 	tag->putInt(L"ACY", accCenter->y);
 	tag->putInt(L"ACZ", accCenter->z);
+#endif
 
+#ifdef ENABLE_VILLAGE_PILLAGE
+	ListTag<Tag> *bedTags = new ListTag<Tag>(L"Beds");
+	for (AUTO_VAR(it, beds.begin()); it != beds.end(); ++it)
+	{
+		bedTags->add(VillagePoi::savePosition(it->head));
+	}
+	tag->put(L"Beds", bedTags);
+#else
 	ListTag<CompoundTag> *doorTags = new ListTag<CompoundTag>(L"Doors");
 	//for (DoorInfo dm : doorInfos)
 	for(AUTO_VAR(it,doorInfos.begin()); it != doorInfos.end(); ++it)
@@ -475,8 +711,13 @@ void Village::addAdditonalSaveData(CompoundTag *tag)
 		doorTags->add(doorTag);
 	}
 	tag->put(L"Doors", doorTags);
+#endif
 
+#ifdef ENABLE_VILLAGE_PILLAGE
+	ListTag<Tag> *playerTags = new ListTag<Tag>(L"Players");
+#else
 	ListTag<CompoundTag> *playerTags = new ListTag<CompoundTag>(L"Players");
+#endif
 	//for (String player : playerStanding.keySet())
 	for(AUTO_VAR(it, playerStanding.begin()); it != playerStanding.end(); ++it)
 	{

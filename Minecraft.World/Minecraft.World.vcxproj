@@ -2882,6 +2882,7 @@
     <ClInclude Include="FenceGateTile.h" />
     <ClInclude Include="FlatLayer.h" />
     <ClInclude Include="FlatLevelSource.h" />
+    <ClInclude Include="FlatChunk.h" />
     <ClInclude Include="FoodConstants.h" />
     <ClInclude Include="FoodData.h" />
     <ClInclude Include="FuzzyZoomLayer.h" />
@@ -3123,6 +3124,13 @@
     <ClInclude Include="InventoryMenu.h" />
     <ClInclude Include="Item.h" />
     <ClInclude Include="ItemEntity.h" />
+    <ClInclude Include="ItemRegistry.h" />
+    <ClInclude Include="Villager114\RegistrySaveGuard.h" />
+    <ClInclude Include="Villager114\WorkstationRegistry.h" />
+    <ClInclude Include="Villager114\VillagePoi.h" />
+    <ClInclude Include="Villager114\VillagerRoutineGoal.h" />
+    <ClInclude Include="Villager114\TradeProgress.h" />
+    <ClInclude Include="Villager114\WorkstationTile.h" />
     <ClInclude Include="ItemStat.h" />
     <ClInclude Include="LadderTile.h" />
     <ClInclude Include="LakeFeature.h" />
@@ -3878,6 +3886,7 @@
     <ClCompile Include="FixedBiomeSource.cpp" />
     <ClCompile Include="FlatLayer.cpp" />
     <ClCompile Include="FlatLevelSource.cpp" />
+    <ClCompile Include="FlatChunk.cpp" />
     <ClCompile Include="FlintAndSteelItem.cpp" />
     <ClCompile Include="FloatBuffer.cpp" />
     <ClCompile Include="FlowerFeature.cpp" />
@@ -3937,6 +3946,31 @@
     <ClCompile Include="Item.cpp" />
     <ClCompile Include="ItemEntity.cpp" />
     <ClCompile Include="ItemInstance.cpp" />
+    <ClCompile Include="ItemRegistry.cpp" />
+    <ClCompile Include="Villager114\RegistrySaveGuard.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="Villager114\WorkstationRegistry.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="Villager114\VillagePoi.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="Villager114\VillagerRoutineGoal.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="Villager114\TradeProgress.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="Villager114\TradeProgressCore.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="Villager114\TradeProgressSave.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="Villager114\WorkstationTile.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
     <ClCompile Include="ItemStat.cpp" />
     <ClCompile Include="KeepAlivePacket.cpp" />
     <ClCompile Include="LadderTile.cpp" />
@@ -4637,6 +4671,7 @@
     </ClCompile>
     <ClCompile Include="ZoomLayer.cpp" />
   </ItemGroup>
+  <Import Project="..\Villager114.props" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

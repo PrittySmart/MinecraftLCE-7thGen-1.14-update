@@ -2,6 +2,9 @@
 #include "BasicTypeContainers.h"
 
 #include "DataOutputStream.h"
+#ifdef XSDK_PORT
+#include "NbtReadLimits.h"
+#endif
 
 //Creates a new data output stream to write data to the specified underlying output stream. The counter written is set to zero.
 //Parameters:
@@ -191,6 +194,9 @@ void DataOutputStream::writeBoolean(bool b)
 //str - a string to be written.
 void DataOutputStream::writeUTF(const wstring& str)
 {
+#ifdef XSDK_PORT
+	if (str.length() > 65535) throw DataFormatError();
+#endif
 	int strlen = (int)str.length();
 	int utflen = 0;
 	int c, count = 0;
@@ -199,6 +205,9 @@ void DataOutputStream::writeUTF(const wstring& str)
 	for (int i = 0; i < strlen; i++)
 	{
 		c = str.at(i);
+#ifdef XSDK_PORT
+		if (static_cast<unsigned int>(c) > 0xFFFF) throw DataFormatError();
+#endif
 		if ((c >= 0x0001) && (c <= 0x007F))
 		{
 			utflen++;
@@ -213,9 +222,9 @@ void DataOutputStream::writeUTF(const wstring& str)
 		}
 	}
 
-	//if (utflen > 65535)
-	//	throw new UTFDataFormatException(
-	//	"encoded string too long: " + utflen + " bytes");
+#ifdef XSDK_PORT
+	if (utflen > 65535) throw DataFormatError();
+#endif
 
 	byteArray bytearr(utflen+2);
 

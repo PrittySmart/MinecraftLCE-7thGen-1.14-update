@@ -83,7 +83,7 @@ class Enchantment;
 class ClipChunk;
 
 typedef arrayWithLength<double> doubleArray;
-typedef arrayWithLength<byte> byteArray;
+typedef arrayWithLength<::byte> byteArray;
 typedef arrayWithLength<char> charArray;
 typedef arrayWithLength<short> shortArray;
 typedef arrayWithLength<int> intArray;
@@ -111,5 +111,9 @@ typedef arrayWithLength<ModelPart *> ModelPartArray;
 typedef arrayWithLength<Enchantment *> EnchantmentArray;
 typedef arrayWithLength<ClipChunk> ClipChunkArray;
 
+#ifdef XSDK_PORT
+class ItemInstance;
+#else
 #include "ItemInstance.h"
+#endif
 typedef arrayWithLength<shared_ptr<ItemInstance> > ItemInstanceArray;

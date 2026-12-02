@@ -27,6 +27,7 @@ public:
 	int getUses();
 	int getMaxUses();
 	void increaseUses();
+	void restock();
 	void increaseMaxUses(int amount);
 	bool isDeprecated();
 	void enforceDeprecated();

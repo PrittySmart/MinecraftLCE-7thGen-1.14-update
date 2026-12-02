@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "ArrayWithLength.h"
+#include "Random.h"
 #include "PerlinSimplexNoise.h"
 
 PerlinSimplexNoise::PerlinSimplexNoise(int levels)
@@ -15,14 +17,18 @@ PerlinSimplexNoise::PerlinSimplexNoise(Random *random, int levels)
 
 void PerlinSimplexNoise::init(Random *random, int levels)
 {
+#ifndef XSDK_PORT
 	MemSect(3);
+#endif
     this->levels = levels;
     noiseLevels = new SimplexNoise *[levels];
     for (int i = 0; i < levels; i++)
 	{
         noiseLevels[i] = new SimplexNoise(random);
     }
+#ifndef XSDK_PORT
 	MemSect(0);
+#endif
 }
 
 PerlinSimplexNoise::~PerlinSimplexNoise()

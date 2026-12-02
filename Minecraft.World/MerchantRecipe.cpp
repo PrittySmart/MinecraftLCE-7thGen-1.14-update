@@ -92,6 +92,11 @@ void MerchantRecipe::increaseUses()
 	uses++;
 }
 
+void MerchantRecipe::restock()
+{
+	uses = 0;
+}
+
 void MerchantRecipe::increaseMaxUses(int amount)
 {
 	maxUses += amount;

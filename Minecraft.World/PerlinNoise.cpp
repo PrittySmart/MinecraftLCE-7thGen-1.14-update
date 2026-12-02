@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "ArrayWithLength.h"
+#include "Random.h"
 #include "PerlinNoise.h"
 #include "Mth.h"
 
@@ -15,14 +17,18 @@ PerlinNoise::PerlinNoise(Random *random, int levels)
 
 void PerlinNoise::init(Random *random, int levels)
 {
+#ifndef XSDK_PORT
 	MemSect(2);
+#endif
     this->levels = levels;
     noiseLevels = new ImprovedNoise *[levels];
     for (int i = 0; i < levels; i++)
 	{
         noiseLevels[i] = new ImprovedNoise(random);
     }
+#ifndef XSDK_PORT
 	MemSect(0);
+#endif
 }
 
 PerlinNoise::~PerlinNoise()
@@ -92,7 +98,7 @@ doubleArray PerlinNoise::getRegion(doubleArray buffer, int x, int y, int z, int 
     return buffer;
 }
 
-doubleArray PerlinNoise::getRegion(doubleArray sr, int x, int z, int xSize, int zSize, double xScale, double zScale, double pow)
+doubleArray PerlinNoise::getRegion(doubleArray sr, int x, int z, int xSize, int zSize, double xScale, double zScale, double)
 {
 	return getRegion(sr, x, 10, z, xSize, 1, zSize, xScale, 1, zScale);
 }

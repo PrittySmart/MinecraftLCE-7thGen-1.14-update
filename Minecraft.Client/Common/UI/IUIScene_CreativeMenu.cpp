@@ -8,6 +8,7 @@
 #include "..\..\..\Minecraft.World\net.minecraft.world.level.tile.entity.h"
 #include "..\..\..\Minecraft.World\net.minecraft.world.item.h"
 #include "..\..\..\Minecraft.World\net.minecraft.world.item.enchantment.h"
+#include "..\..\..\Minecraft.World\Villager114\WorkstationRegistry.h"
 
 // 4J JEV - Images for each tab.
 IUIScene_CreativeMenu::TabSpec **IUIScene_CreativeMenu::specs = NULL;
@@ -183,6 +184,16 @@ void IUIScene_CreativeMenu::staticCtor()
 		ITEM_AUX(Tile::woolCarpet_Id,13)	// Green
 		ITEM_AUX(Tile::woolCarpet_Id,12)	// Brown
 
+#ifdef ENABLE_VILLAGE_PILLAGE
+	for (int i = 0; i < WorkstationRegistry::Count; ++i)
+	{
+		const int id = WorkstationRegistry::tileIdAt(i);
+		if (id != 0)
+		{
+			ITEM(id)
+		}
+	}
+#endif
 
 	// Redstone
 	DEF(eCreativeInventory_Redstone)

@@ -47,12 +47,12 @@ bool Tag::equals(Tag *obj)
 	return true;
 }
 
-void Tag::print(ostream out)
+void Tag::print(ostream &out)
 {
 	out << "";
 }
 
-void Tag::print(char *prefix, wostream out)
+void Tag::print(const char *prefix, wostream &out)
 {
 	wstring name = getName();
 
@@ -82,6 +82,12 @@ Tag *Tag::readNamedTag(DataInput *dis)
 	byte type = dis->readByte();
 	if (type == 0) return new EndTag();
 
+#ifdef XSDK_PORT
+	if (type > TAG_Int_Array) throw DataFormatError();
+	unique_ptr<Tag> tag(newTag(type, dis->readUTF()));
+	loadPayload(*tag, dis);
+	return tag.release();
+#else
 	// 4J Stu - readByte can return -1, so if it's that then also mark as the end tag
 	if(type == 255)
 	{
@@ -101,7 +107,16 @@ Tag *Tag::readNamedTag(DataInput *dis)
 
 	tag->load(dis);
 	return tag;
+#endif
 }
+
+#ifdef XSDK_PORT
+void Tag::loadPayload(Tag &tag, DataInput *dis)
+{
+	NbtReadLimits::TagScope scope(dis->nbtLimits());
+	tag.load(dis);
+}
+#endif
 
 void Tag::writeNamedTag(Tag *tag, DataOutput *dos)
 {
@@ -148,7 +163,7 @@ Tag *Tag::newTag(byte type, const wstring &name)
 	return NULL;
 }
 
-wchar_t *Tag::getTagName(byte type)
+const wchar_t *Tag::getTagName(byte type)
 {
 	switch (type)
 	{

@@ -15,7 +15,11 @@ public:
 	wstring toString()
 	{
 		static wchar_t buf[32];
+#ifdef XSDK_PORT
+		swprintf(buf,32,L"%lld",data);
+#else
 		swprintf(buf,32,L"%I64d",data);
+#endif
 		return wstring(buf);
 	}
 

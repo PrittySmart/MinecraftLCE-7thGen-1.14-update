@@ -29,6 +29,7 @@
 #include "..\Minecraft.World\ConsoleSaveFileSplit.h"
 #endif
 #include "..\Minecraft.World\ConsoleSaveFileOriginal.h"
+#include "..\Minecraft.World\Villager114\RegistrySaveGuard.h"
 #include "..\Minecraft.World\Socket.h"
 #include "..\Minecraft.World\net.minecraft.world.entity.h"
 #include "ProgressRenderer.h"
@@ -266,7 +267,7 @@ bool MinecraftServer::initServer(__int64 seed, NetworkGameInitData *initData, DW
 			initData->saveData->fileSize = 0;
 		}
 
-		g_NetworkManager.ServerReady();	// 4J added
+		g_NetworkManager.ServerReady(m_bLoaded);
         return m_bLoaded;
 
 }
@@ -384,68 +385,69 @@ bool MinecraftServer::loadLevel(LevelStorageSource *storageSource, const wstring
 //    }
 	ProgressRenderer *mcprogress = Minecraft::GetInstance()->progressRenderer;
 
-	// 4J TODO - free levels here if there are already some?
-    levels = ServerLevelArray(3);
-
 	int gameTypeId = settings->getInt(L"gamemode", app.GetGameHostOption(eGameHostOption_GameType));//LevelSettings::GAMETYPE_SURVIVAL);
 	GameType *gameType = LevelSettings::validateGameType(gameTypeId);
 	app.DebugPrintf("Default game type: %d\n" , gameTypeId);
 
-	LevelSettings *levelSettings = new LevelSettings(levelSeed, gameType, app.GetGameHostOption(eGameHostOption_Structures)>0?true:false, isHardcore(), true, pLevelType, initData->xzSize, initData->hellScale);
-	if( app.GetGameHostOption(eGameHostOption_BonusChest ) ) levelSettings->enableStartingBonusItems();
-
-	// 4J - temp - load existing level
-	shared_ptr<McRegionLevelStorage> storage = nullptr;
-	bool levelChunksNeedConverted = false;
-	if( initData->saveData != NULL )
+	ConsoleSaveFile *pSave;
+	if (initData->saveData != NULL)
 	{
-		// We are loading a file from disk with the data passed in
-
-#ifdef SPLIT_SAVES		
-		ConsoleSaveFileOriginal oldFormatSave( initData->saveData->saveName, initData->saveData->data, initData->saveData->fileSize, false, initData->savePlatform );
-		ConsoleSaveFile* pSave = new ConsoleSaveFileSplit( &oldFormatSave );
-		
-		//ConsoleSaveFile* pSave = new ConsoleSaveFileSplit( initData->saveData->saveName, initData->saveData->data, initData->saveData->fileSize, false, initData->savePlatform );
+		// The caller supplied the save data.
+#ifdef SPLIT_SAVES
+		ConsoleSaveFileOriginal oldFormatSave(initData->saveData->saveName, initData->saveData->data, initData->saveData->fileSize, false, initData->savePlatform);
+		pSave = new ConsoleSaveFileSplit(&oldFormatSave);
 #else
-		ConsoleSaveFile* pSave = new ConsoleSaveFileOriginal( initData->saveData->saveName, initData->saveData->data, initData->saveData->fileSize, false, initData->savePlatform );
+		pSave = new ConsoleSaveFileOriginal(initData->saveData->saveName, initData->saveData->data, initData->saveData->fileSize, false, initData->savePlatform);
 #endif
-		if(pSave->isSaveEndianDifferent())
-			levelChunksNeedConverted = true;
-		pSave->ConvertToLocalPlatform(); // check if we need to convert this file from PS3->PS4
-
-		storage = shared_ptr<McRegionLevelStorage>(new McRegionLevelStorage(pSave, File(L"."), name, true));
 	}
 	else
 	{
-		// We are loading a save from the storage manager
+		// Load the save from the storage manager.
 #ifdef SPLIT_SAVES
-		bool bLevelGenBaseSave = false;
+		bool hasBaseSave = false;
 		LevelGenerationOptions *levelGen = app.getLevelGenerationOptions();
-		if( levelGen != NULL && levelGen->requiresBaseSave())
+		if (levelGen != NULL && levelGen->requiresBaseSave())
 		{
 			DWORD fileSize = 0;
-			LPVOID pvSaveData = levelGen->getBaseSaveData(fileSize);
-			if(pvSaveData && fileSize != 0) bLevelGenBaseSave = true;
+			LPVOID baseSaveData = levelGen->getBaseSaveData(fileSize);
+			hasBaseSave = baseSaveData != NULL && fileSize != 0;
 		}
-		ConsoleSaveFileSplit *newFormatSave = NULL;
-		if(bLevelGenBaseSave)
+		if (hasBaseSave)
 		{
-			ConsoleSaveFileOriginal oldFormatSave( L"" );
-			newFormatSave = new ConsoleSaveFileSplit( &oldFormatSave );
+			ConsoleSaveFileOriginal oldFormatSave(L"");
+			pSave = new ConsoleSaveFileSplit(&oldFormatSave);
 		}
 		else
 		{
-			newFormatSave = new ConsoleSaveFileSplit( L"" );
+			pSave = new ConsoleSaveFileSplit(L"");
 		}
-
-		storage = shared_ptr<McRegionLevelStorage>(new McRegionLevelStorage(newFormatSave, File(L"."), name, true));
 #else
-		storage = shared_ptr<McRegionLevelStorage>(new McRegionLevelStorage(new ConsoleSaveFileOriginal( L"" ), File(L"."), name, true));
+		pSave = new ConsoleSaveFileOriginal(L"");
 #endif
 	}
 
-//	McRegionLevelStorage *storage = new McRegionLevelStorage(new ConsoleSaveFile( L"" ), L"", L"", 0); // original
-//    McRegionLevelStorage *storage = new McRegionLevelStorage(File(L"."), name, true); // TODO 
+	const char *registryError = RegistrySaveGuard::prepareSave(*pSave);
+	if (registryError != NULL)
+	{
+		app.DebugPrintf("Could not open world: %s\n", registryError);
+		delete pSave;
+		return false;
+	}
+
+	bool levelChunksNeedConverted = false;
+	if (initData->saveData != NULL)
+	{
+		levelChunksNeedConverted = pSave->isSaveEndianDifferent();
+		pSave->ConvertToLocalPlatform(); // check if we need to convert this file from PS3->PS4
+	}
+
+	// 4J TODO - free levels here if there are already some?
+    levels = ServerLevelArray(3);
+
+	shared_ptr<McRegionLevelStorage> storage(new McRegionLevelStorage(pSave, File(L"."), name, true));
+	LevelSettings *levelSettings = new LevelSettings(levelSeed, gameType, app.GetGameHostOption(eGameHostOption_Structures)>0?true:false, isHardcore(), true, pLevelType, initData->xzSize, initData->hellScale);
+	if( app.GetGameHostOption(eGameHostOption_BonusChest ) ) levelSettings->enableStartingBonusItems();
+
     for (unsigned int i = 0; i < levels.length; i++)
 	{
 		if( s_bServerHalted || !g_NetworkManager.IsInSession() )
@@ -893,7 +895,7 @@ void MinecraftServer::stopServer()
 		if(!saveOnExitAnswered()) m_saveOnExit = true;
 #endif
 		// if trial version or saving is disabled, then don't save anything
-		if(m_saveOnExit && ProfileManager.IsFullVersion() && (!StorageManager.GetSaveDisabled()))
+		if(levels.length != 0 && levels[0] != NULL && m_saveOnExit && ProfileManager.IsFullVersion() && !StorageManager.GetSaveDisabled())
 		{	
 			if (players != NULL)
 			{
@@ -913,10 +915,7 @@ void MinecraftServer::stopServer()
 
 			saveGameRules();
 			app.m_gameRules.unloadCurrentGameRules();
-			if( levels[0] != NULL )		// This can be null if stopServer happens very quickly due to network error
-			{
-				levels[0]->saveToDisc(Minecraft::GetInstance()->progressRenderer, false);
-			}
+			levels[0]->saveToDisc(Minecraft::GetInstance()->progressRenderer, false);
 		}
 	}
 	// reset the primary player signout flag

@@ -1,4 +1,7 @@
 #pragma once
+#ifdef XSDK_PORT
+#include "ArrayWithLength.h"
+#endif
 // 4J Stu - Represents Java standard lib abstract
 
 class OutputStream

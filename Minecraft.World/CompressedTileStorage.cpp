@@ -1,5 +1,11 @@
 #include "stdafx.h"
 #include "CompressedTileStorage.h"
+#include "DataInputStream.h"
+#include "DataOutputStream.h"
+
+#ifdef __XSDK__
+#include "xsdk/kernel.h"
+#endif
 
 #ifdef __PSVITA__
 #define PSVITA_PRECOMPUTED_TABLE
@@ -15,10 +21,98 @@ static int g_currentCompressTiles = 0;
 
 // Note: See header for an overview of this class
 
+#ifndef XSDK_PORT
 int CompressedTileStorage::deleteQueueIndex;
 XLockFreeStack <unsigned char> CompressedTileStorage::deleteQueue[3];
-
 CRITICAL_SECTION CompressedTileStorage::cs_write;
+#endif
+
+namespace
+{
+	const int IndexBytes = 1024;
+	const int TileBytes = 32768;
+	const int RawBytes = IndexBytes + TileBytes;
+
+#ifdef XSDK_PORT
+	using StorageLock = std::lock_guard<std::recursive_mutex>;
+	const bool SwapStorageIndices = __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__;
+
+	bool hasRegion(byteArray buffer, int x0, int y0, int z0, int x1, int y1, int z1, int offset)
+	{
+		if (x0 < 0 || x0 > x1 || x1 > 16 || y0 < 0 || y0 > y1 || y1 > 128 ||
+			z0 < 0 || z0 > z1 || z1 > 16 || offset < 0 || static_cast<unsigned int>(offset) > buffer.length)
+			throw DataFormatError();
+
+		const unsigned int count = (x1 - x0) * (y1 - y0) * (z1 - z0);
+		if (count > buffer.length - offset || (count > 0 && buffer.data == NULL)) throw DataFormatError();
+		return count != 0;
+	}
+#else
+	class StorageLock
+	{
+		CRITICAL_SECTION &section;
+		StorageLock(const StorageLock &);
+		StorageLock &operator=(const StorageLock &);
+	public:
+		explicit StorageLock(CRITICAL_SECTION &section) : section(section) { EnterCriticalSection(&section); }
+		~StorageLock() { LeaveCriticalSection(&section); }
+	};
+	const bool SwapStorageIndices = LOCALSYTEM_ENDIAN == BIGENDIAN;
+#endif
+
+	unsigned char *allocateChunkBytes(unsigned int size)
+	{
+#ifdef XSDK_PORT
+#ifdef __XSDK__
+		void *bytes = MmAllocatePhysicalMemoryEx(0, size, PAGE_READWRITE, 0, UINT32_MAX, 4096);
+#else
+		void *bytes = malloc(size);
+#endif
+		if (bytes == NULL) throw std::bad_alloc();
+		return static_cast<unsigned char *>(bytes);
+#else
+		return static_cast<unsigned char *>(XPhysicalAlloc(size, MAXULONG_PTR, 4096, PAGE_READWRITE));
+#endif
+	}
+
+	void freeChunkBytes(unsigned char *bytes)
+	{
+		if (bytes == NULL) return;
+#ifdef __XSDK__
+		MmFreePhysicalMemory(0, bytes);
+#elif defined(XSDK_PORT)
+		free(bytes);
+#else
+		XPhysicalFree(bytes);
+#endif
+	}
+
+	void copyPayload(void *destination, const void *source, size_t size)
+	{
+#ifdef XSDK_PORT
+		memcpy(destination, source, size);
+#else
+		XMemCpy(destination, source, size);
+#endif
+	}
+
+	void fillPayload(void *destination, int value, size_t size)
+	{
+#ifdef XSDK_PORT
+		memset(destination, value, size);
+#else
+		XMemSet(destination, value, size);
+#endif
+	}
+
+	unsigned short alignPayload(unsigned short offset, unsigned char *data)
+	{
+		const unsigned short aligned = (offset + 3) & 0xfffc;
+		// The serialized record includes the alignment gap.
+		if (aligned != offset) memset(data + offset, 0, aligned - offset);
+		return aligned;
+	}
+}
 
 #ifdef PSVITA_PRECOMPUTED_TABLE
 // AP - this will create a precomputed table to speed up getData
@@ -50,18 +144,17 @@ CompressedTileStorage::CompressedTileStorage()
 
 CompressedTileStorage::CompressedTileStorage(CompressedTileStorage *copyFrom)
 {
-	EnterCriticalSection(&cs_write);
+	StorageLock lock(copyFrom->cs_write);
 	allocatedSize = copyFrom->allocatedSize;
 	if(allocatedSize > 0)
 	{
-		indicesAndData = (unsigned char *)XPhysicalAlloc(allocatedSize, MAXULONG_PTR, 4096, PAGE_READWRITE);//(unsigned char *)malloc(allocatedSize);
-		XMemCpy(indicesAndData, copyFrom->indicesAndData, allocatedSize);
+		indicesAndData = allocateChunkBytes(allocatedSize);
+		copyPayload(indicesAndData, copyFrom->indicesAndData, allocatedSize);
 	}
 	else
 	{
 		indicesAndData = NULL;
 	}
-	LeaveCriticalSection(&cs_write);
 
 #ifdef PSVITA_PRECOMPUTED_TABLE
 	CompressedTileStorage_InitTable();
@@ -70,11 +163,15 @@ CompressedTileStorage::CompressedTileStorage(CompressedTileStorage *copyFrom)
 
 CompressedTileStorage::CompressedTileStorage(byteArray initFrom, unsigned int initOffset)
 {
+#ifdef XSDK_PORT
+	if (initFrom.data != NULL && (initOffset > initFrom.length || initFrom.length - initOffset < TileBytes))
+		throw DataFormatError();
+#endif
 	indicesAndData = NULL;
 	allocatedSize = 0;
 
 	// We need 32768 bytes for a fully uncompressed chunk, plus 1024 for the index. Rounding up to nearest 4096 bytes for allocation
-	indicesAndData = (unsigned char *)XPhysicalAlloc(32768+4096, MAXULONG_PTR, 4096, PAGE_READWRITE);
+	indicesAndData = allocateChunkBytes(32768+4096);
 
 	unsigned short *indices = (unsigned short *)indicesAndData;
 	unsigned char *data = indicesAndData + 1024;
@@ -102,7 +199,7 @@ CompressedTileStorage::CompressedTileStorage(byteArray initFrom, unsigned int in
 		offset += 64;
 	}
 
-	allocatedSize = 32768 + 1024;		// This is used for copying (see previous ctor), and as such it only needs to be the actual size of the data used rather than the one rounded up to a page size actually allocated
+	allocatedSize = RawBytes;
 
 #ifdef PSVITA_PRECOMPUTED_TABLE
 	CompressedTileStorage_InitTable();
@@ -111,39 +208,45 @@ CompressedTileStorage::CompressedTileStorage(byteArray initFrom, unsigned int in
 
 bool CompressedTileStorage::isCompressed()
 {
-	return allocatedSize != 32768 + 1024;
+#ifdef XSDK_PORT
+	StorageLock lock(cs_write);
+#endif
+	return allocatedSize != RawBytes;
 }
 
-CompressedTileStorage::CompressedTileStorage(bool isEmpty)
+CompressedTileStorage::CompressedTileStorage(bool)
 {
-	indicesAndData = NULL;
-	allocatedSize = 0;
-
-	// Empty and already compressed, so we only need 1K. Rounding up to nearest 4096 bytes for allocation
-#ifdef __PS3__
-	// XPhysicalAlloc just maps to malloc on PS3, so allocate the smallest amount
-	indicesAndData = (unsigned char *)XPhysicalAlloc(1024, MAXULONG_PTR, 4096, PAGE_READWRITE);
-#else
-	indicesAndData = (unsigned char *)XPhysicalAlloc(4096, MAXULONG_PTR, 4096, PAGE_READWRITE);
-#endif //__PS3__
-	unsigned short *indices = (unsigned short *)indicesAndData;
-	//unsigned char *data = indicesAndData + 1024;
-
-	//int offset = 0;
-	for( int i = 0; i < 512; i++ )
-	{
-		indices[i] = INDEX_TYPE_0_OR_8_BIT | INDEX_TYPE_0_BIT_FLAG;
-	}
-
-	allocatedSize = 1024;		// This is used for copying (see previous ctor), and as such it only needs to be the actual size of the data used rather than the one rounded up to a page size actually allocated
+	initializeAir();
 
 #ifdef PSVITA_PRECOMPUTED_TABLE
 	CompressedTileStorage_InitTable();
 #endif
 }
 
+void CompressedTileStorage::initializeAir()
+{
+	// Empty and already compressed, so we only need 1K. Rounding up to nearest 4096 bytes for allocation
+#if defined(__PS3__) || defined(XSDK_PORT)
+	// XPhysicalAlloc just maps to malloc on PS3, so allocate the smallest amount
+	indicesAndData = allocateChunkBytes(1024);
+#else
+	indicesAndData = allocateChunkBytes(4096);
+#endif //__PS3__
+	unsigned short *indices = (unsigned short *)indicesAndData;
+	for( int i = 0; i < 512; i++ )
+	{
+		indices[i] = INDEX_TYPE_0_OR_8_BIT | INDEX_TYPE_0_BIT_FLAG;
+	}
+
+	allocatedSize = IndexBytes;
+}
+
 bool CompressedTileStorage::isRenderChunkEmpty(int y)	// y == 0, 16, 32... 112 (representing a 16 byte range) 
 {
+#ifdef XSDK_PORT
+	StorageLock lock(cs_write);
+	if (indicesAndData == NULL) return true;
+#endif
 	int block;
 	unsigned short *blockIndices = (unsigned short *)indicesAndData;
 
@@ -151,81 +254,31 @@ bool CompressedTileStorage::isRenderChunkEmpty(int y)	// y == 0, 16, 32... 112 (
 		for( int z = 0; z < 16; z += 4 )
 	{
 		getBlock(&block, x, y, z);
-		__uint64 *comp = (__uint64 *)&blockIndices[block];
+		__uint64 comp;
+		memcpy(&comp, blockIndices + block, sizeof(comp));
 		// Are the 4 y regions stored here all zero? (INDEX_TYPE_0_OR_8_BIT | INDEX_TYPE_0_BIT_FLAG )
-		if( ( *comp ) != 0x0007000700070007L ) return false;
+		if (comp != 0x0007000700070007ULL) return false;
 	}
 	return true;
 }
 
 bool CompressedTileStorage::isSameAs(CompressedTileStorage *other)
 {
-	EnterCriticalSection(&cs_write);
-	if( allocatedSize != other->allocatedSize )
-	{
-		LeaveCriticalSection(&cs_write);
-		return false;
-	}
-
-	// Attempt to compare as much as we can in 64-byte chunks (8 groups of 8 bytes)
-	int quickCount = allocatedSize / 64;
-	__int64 *pOld = (__int64 *)indicesAndData;
-	__int64 *pNew = (__int64 *)other->indicesAndData;
-	for( int i = 0; i < quickCount; i++ )
-	{
-		__int64 d0 = pOld[0] ^ pNew[0];
-		__int64 d1 = pOld[1] ^ pNew[1];
-		__int64 d2 = pOld[2] ^ pNew[2];
-		__int64 d3 = pOld[3] ^ pNew[3];
-		__int64 d4 = pOld[4] ^ pNew[4];
-		__int64 d5 = pOld[5] ^ pNew[5];
-		__int64 d6 = pOld[6] ^ pNew[6];
-		__int64 d7 = pOld[7] ^ pNew[7];
-		d0 |= d1;
-		d2 |= d3;
-		d4 |= d5;
-		d6 |= d7;
-		d0 |= d2;
-		d4 |= d6;
-		if( d0 | d4 )
-		{
-			LeaveCriticalSection(&cs_write);
-			return false;
-		}
-		pOld += 8;
-		pNew += 8;
-	}	
-
-	// Now test anything remaining just byte at a time
-	unsigned char *pucOld = (unsigned char *)pOld;
-	unsigned char *pucNew = (unsigned char *)pNew;
-	for( int i = 0; i < allocatedSize - (quickCount * 64); i++ )
-	{
-		if( *pucOld++ != *pucNew++ )
-		{
-			LeaveCriticalSection(&cs_write);
-			return false;
-		}
-	}
-
-	LeaveCriticalSection(&cs_write);
-	return true;
+	if (this == other) return true;
+#ifdef XSDK_PORT
+	std::unique_lock<std::recursive_mutex> left(cs_write, std::defer_lock);
+	std::unique_lock<std::recursive_mutex> right(other->cs_write, std::defer_lock);
+	std::lock(left, right);
+#else
+	StorageLock lock(cs_write);
+#endif
+	return allocatedSize == other->allocatedSize &&
+		(allocatedSize == 0 || memcmp(indicesAndData, other->indicesAndData, allocatedSize) == 0);
 }
 
 CompressedTileStorage::~CompressedTileStorage()
 {
-#if 1
-	if(indicesAndData) XPhysicalFree(indicesAndData);
-#else
-	if( (unsigned int)indicesAndData >= MM_PHYSICAL_4KB_BASE )
-	{
-		if(indicesAndData) XPhysicalFree(indicesAndData);
-	}
-	else
-	{
-		if(indicesAndData) free(indicesAndData);
-	}
-#endif
+	freeChunkBytes(indicesAndData);
 }
 
 // Get an index into the normal ordering of tiles for the java game, given a block index (0 to 511) and a tile index (0 to 63)
@@ -279,11 +332,15 @@ void CompressedTileStorage::setData(byteArray dataIn, unsigned int inOffset)
 {
 	unsigned short _blockIndices[512];
 
-	EnterCriticalSection(&cs_write);
+	StorageLock lock(cs_write);
+#ifdef XSDK_PORT
+	if (dataIn.data == NULL || inOffset > dataIn.length || dataIn.length - inOffset < TileBytes)
+		throw DataFormatError();
+#endif
 	unsigned char *data = dataIn.data + inOffset;
 
 	// Is the destination fully uncompressed? If so just write our data in - this happens when writing schematics and we don't want this setting of data to trigger compression
-	if( allocatedSize == ( 32768 + 1024 ) )
+	if (allocatedSize == RawBytes)
 	{
 		//unsigned short *indices = (unsigned short *)indicesAndData;
 		unsigned char *dataOut = indicesAndData + 1024;
@@ -295,18 +352,15 @@ void CompressedTileStorage::setData(byteArray dataIn, unsigned int inOffset)
 				*dataOut++ = data[getIndex(i,j)];
 			}
 		}
-		LeaveCriticalSection(&cs_write);
 		return;
 	}
 
-	int offsets[512];
 	int memToAlloc = 0;
 //	static int type0 = 0, type1 = 0, type2 = 0, type4 = 0, type8 = 0, chunkTotal = 0;
 	
 	// Loop round all blocks
 	for( int i = 0; i < 512; i++ )
 	{
-		offsets[i] = memToAlloc;
 		// Count how many unique tile types are in the block - if unpacked_data isn't set then there isn't any data so we can't compress any further and require no storage.
 		// Store flags for each tile type used in an array of 4 64-bit flags.
 
@@ -314,7 +368,7 @@ void CompressedTileStorage::setData(byteArray dataIn, unsigned int inOffset)
 		// AP - Vita isn't so great at shifting 64bits. The top biggest CPU time sink after profiling is __ashldi3 (64bit shift) at 3%
 		// Let's use 32bit instead
 		unsigned int usedFlags[8] = {0,0,0,0,0,0,0,0};
-		__int32 i32_1 = 1;
+		unsigned int i32_1 = 1;
 		for( int j = 0; j < 64; j++ )			// This loop of 64 is to go round the 4 x 4 tiles in the block
 		{
 			int tile = data[getIndex(i,j)];
@@ -333,7 +387,7 @@ void CompressedTileStorage::setData(byteArray dataIn, unsigned int inOffset)
 		}
 #else
 		__uint64 usedFlags[4] = {0,0,0,0};
-		__int64 i64_1 = 1;	// MGH - instead of 1i64, which is MS specific
+		__uint64 i64_1 = 1;	// MGH - instead of 1i64, which is MS specific
 		for( int j = 0; j < 64; j++ )			// This loop of 64 is to go round the 4 x 4 tiles in the block
 		{
 			int tile = data[getIndex(i,j)];
@@ -385,7 +439,7 @@ void CompressedTileStorage::setData(byteArray dataIn, unsigned int inOffset)
 //	printf("%d: %d (0) %d (1) %d (2) %d (4) %d (8)\n", chunkTotal, type0 / chunkTotal, type1 / chunkTotal, type2 / chunkTotal, type4 / chunkTotal, type8 / chunkTotal);
 
 	memToAlloc += 1024; // For the indices
-	unsigned char *newIndicesAndData = (unsigned char *)XPhysicalAlloc(memToAlloc, MAXULONG_PTR, 4096, PAGE_READWRITE);//(unsigned char *)malloc( memToAlloc );
+	unsigned char *newIndicesAndData = allocateChunkBytes(memToAlloc);
 	unsigned char *pucData = newIndicesAndData + 1024;
 	unsigned short usDataOffset = 0;
 	unsigned short *newIndices = (unsigned short *) newIndicesAndData;
@@ -404,7 +458,7 @@ void CompressedTileStorage::setData(byteArray dataIn, unsigned int inOffset)
 			}
 			else
 			{
-				usDataOffset = (usDataOffset + 3 ) & 0xfffc;
+				usDataOffset = alignPayload(usDataOffset, pucData);
 				for( int j = 0; j < 64; j++ ) // This loop of 64 is to go round the 4 x 4 x 4 tiles in the block
 				{
 					pucData[usDataOffset + j] = data[getIndex(i,j)];
@@ -434,8 +488,8 @@ void CompressedTileStorage::setData(byteArray dataIn, unsigned int inOffset)
 
 			unsigned char *tile_types = pucData + usDataOffset;
 			repacked = tile_types + tiletypecount;
-			XMemSet(tile_types, 255, tiletypecount);
-			XMemSet(repacked, 0,tiledatasize);
+			fillPayload(tile_types, 255, tiletypecount);
+			fillPayload(repacked, 0,tiledatasize);
 			newIndices[i] |= ( usDataOffset & INDEX_OFFSET_MASK) << INDEX_OFFSET_SHIFT;
 			usDataOffset += tiletypecount + tiledatasize;
 			int count = 0;
@@ -460,7 +514,6 @@ void CompressedTileStorage::setData(byteArray dataIn, unsigned int inOffset)
 	}
 	indicesAndData = newIndicesAndData;
 	allocatedSize = memToAlloc;
-	LeaveCriticalSection(&cs_write);
 }
 
 #ifdef PSVITA_PRECOMPUTED_TABLE
@@ -532,6 +585,16 @@ void CompressedTileStorage::getData(byteArray retArray, unsigned int retOffset)
 // Gets all tile values into an array of length 32768.
 void CompressedTileStorage::getData(byteArray retArray, unsigned int retOffset)
 {
+#ifdef XSDK_PORT
+	StorageLock lock(cs_write);
+	if (retArray.data == NULL || retOffset > retArray.length || retArray.length - retOffset < TileBytes)
+		throw DataFormatError();
+	if (indicesAndData == NULL)
+	{
+		memset(retArray.data + retOffset, 0, TileBytes);
+		return;
+	}
+#endif
 	unsigned short *blockIndices = (unsigned short *)indicesAndData;
 	unsigned char *data = indicesAndData + 1024;
 
@@ -587,6 +650,15 @@ void CompressedTileStorage::getData(byteArray retArray, unsigned int retOffset)
 // Get an individual tile value
 int  CompressedTileStorage::get(int x, int y, int z)
 {
+#ifdef XSDK_PORT
+	StorageLock lock(cs_write);
+	if (x < 0 || x >= 16 || y < 0 || y >= 128 || z < 0 || z >= 16) return 0;
+#endif
+	return getUnlocked(x, y, z);
+}
+
+int CompressedTileStorage::getUnlocked(int x, int y, int z)
+{
 	if(!indicesAndData) return 0;
 
 	unsigned short *blockIndices = (unsigned short *)indicesAndData;
@@ -631,7 +703,16 @@ int  CompressedTileStorage::get(int x, int y, int z)
 // Set an individual tile value
 void CompressedTileStorage::set(int x, int y, int z, int val)
 {
-	EnterCriticalSection(&cs_write);
+	StorageLock lock(cs_write);
+#ifdef XSDK_PORT
+	if (x < 0 || x >= 16 || y < 0 || y >= 128 || z < 0 || z >= 16 || val < 0 || val >= 255)
+		throw DataFormatError();
+	if (indicesAndData == NULL)
+	{
+		if (val == 0) return;
+		initializeAir();
+	}
+#endif
 	assert(val !=255 );
 	int block, tile;
 	getBlockAndTile( &block, &tile, x, y, z );
@@ -652,7 +733,6 @@ void CompressedTileStorage::set(int x, int y, int z, int val)
 				// 0 bits - if its the value already, we're done, otherwise continue on to upgrade storage
 				if ( val == ( ( blockIndices[block] >> INDEX_TILE_SHIFT ) & INDEX_TILE_MASK ) )
 				{
-					LeaveCriticalSection(&cs_write);
 					return;
 				}
 			}
@@ -661,7 +741,6 @@ void CompressedTileStorage::set(int x, int y, int z, int val)
 				// 8 bits - just store directly and we're done
 				unsigned char *packed = data + ( ( blockIndices[block] >> INDEX_OFFSET_SHIFT ) & INDEX_OFFSET_MASK );
 				packed[ tile ] = val;
-				LeaveCriticalSection(&cs_write);
 				return;
 			}
 		}
@@ -686,7 +765,6 @@ void CompressedTileStorage::set(int x, int y, int z, int val)
 					int bit = ( tile & indexmask_bits ) * bitspertile;
 					packed[idx] &= ~( tiletypemask << bit );
 					packed[idx] |= i << bit;
-					LeaveCriticalSection(&cs_write);
 					return;
 				}
 			}
@@ -696,12 +774,14 @@ void CompressedTileStorage::set(int x, int y, int z, int val)
 			compress(block);
 		}
 	};
-	LeaveCriticalSection(&cs_write);
 }
 
 // Sets a region of tile values with the data at offset position in the array dataIn - external ordering compatible with java DataLayer
 int  CompressedTileStorage::setDataRegion(byteArray dataIn, int x0, int y0, int z0, int x1, int y1, int z1, int offset, tileUpdatedCallback callback, void *param, int yparam)
 {
+#ifdef XSDK_PORT
+	if (!hasRegion(dataIn, x0, y0, z0, x1, y1, z1, offset)) return 0;
+#endif
 	unsigned char *pucIn = &dataIn.data[offset];
 
 	if( callback )
@@ -743,6 +823,10 @@ int  CompressedTileStorage::setDataRegion(byteArray dataIn, int x0, int y0, int 
 // Tests whether setting data would actually change anything
 bool  CompressedTileStorage::testSetDataRegion(byteArray dataIn, int x0, int y0, int z0, int x1, int y1, int z1, int offset)
 {
+#ifdef XSDK_PORT
+	if (!hasRegion(dataIn, x0, y0, z0, x1, y1, z1, offset)) return false;
+	StorageLock lock(cs_write);
+#endif
 	unsigned char *pucIn = &dataIn.data[offset];
 	for( int x = x0; x < x1; x++ )
 	{
@@ -750,7 +834,7 @@ bool  CompressedTileStorage::testSetDataRegion(byteArray dataIn, int x0, int y0,
 		{
 			for( int y = y0; y < y1; y++ )
 			{
-				if(get(x, y, z) != *pucIn++)
+				if (getUnlocked(x, y, z) != *pucIn++)
 				{
 					return true;
 				}
@@ -763,6 +847,10 @@ bool  CompressedTileStorage::testSetDataRegion(byteArray dataIn, int x0, int y0,
 // Updates the data at offset position dataInOut with a region of tile information - external ordering compatible with java DataLayer
 int  CompressedTileStorage::getDataRegion(byteArray dataInOut, int x0, int y0, int z0, int x1, int y1, int z1, int offset)
 {
+#ifdef XSDK_PORT
+	if (!hasRegion(dataInOut, x0, y0, z0, x1, y1, z1, offset)) return 0;
+	StorageLock lock(cs_write);
+#endif
 	unsigned char *pucOut = &dataInOut.data[offset];
 	for( int x = x0; x < x1; x++ )
 	{
@@ -770,7 +858,7 @@ int  CompressedTileStorage::getDataRegion(byteArray dataInOut, int x0, int y0, i
 		{
 			for( int y = y0; y < y1; y++ )
 			{
-				*pucOut++ = get(x, y, z);
+				*pucOut++ = getUnlocked(x, y, z);
 			}
 		}
 	}
@@ -781,57 +869,36 @@ int  CompressedTileStorage::getDataRegion(byteArray dataInOut, int x0, int y0, i
 
 void CompressedTileStorage::staticCtor()
 {
+#ifndef XSDK_PORT
 	InitializeCriticalSectionAndSpinCount(&cs_write, 5120);
-	for( int i = 0; i < 3; i++ )
-	{
-		deleteQueue[i].Initialize();
-	}
+	for (int i = 0; i < 3; ++i) deleteQueue[i].Initialize();
+#endif
 }
 
 void CompressedTileStorage::queueForDelete(unsigned char *data)
 {
-	// Add this into a queue for deleting. This shouldn't be actually deleted until tick has been called twice from when
-	// the data went into the queue.
-	if( data )
-	{
-		deleteQueue[deleteQueueIndex].Push( data );
-	}
+#ifdef XSDK_PORT
+	// The chunk lock excludes readers while its buffer is replaced.
+	freeChunkBytes(data);
+#else
+	if (data) deleteQueue[deleteQueueIndex].Push(data);
+#endif
 }
 
 void CompressedTileStorage::tick()
 {
-	// We have 3 queues for deleting. Always delete from the next one after where we are writing to, so it should take 2 ticks
-	// before we ever delete something, from when the request to delete it came in
-	int freeIndex = ( deleteQueueIndex + 1 ) % 3;
-
-//	printf("Free queue: %d, %d\n",deleteQueue[freeIndex].GetEntryCount(),deleteQueue[freeIndex].GetAllocated());
-	unsigned char *toFree = NULL;
-	do
-	{
-		toFree = deleteQueue[freeIndex].Pop();
-//		if( toFree ) printf("Deleting 0x%x\n", toFree);
-#if 1
-		if( toFree ) XPhysicalFree(toFree);
-#else
-		// Determine correct means to free this data - could have been allocated either with XPhysicalAlloc or malloc
-		if( (unsigned int)toFree >= MM_PHYSICAL_4KB_BASE )
-		{
-			XPhysicalFree(toFree);
-		}
-		else
-		{
-			free(toFree);
-		}
+#ifndef XSDK_PORT
+	// Reclaim older buffers once lock-free readers have finished with them.
+	const int freeIndex = (deleteQueueIndex + 1) % 3;
+	while (unsigned char *toFree = deleteQueue[freeIndex].Pop()) freeChunkBytes(toFree);
+	deleteQueueIndex = freeIndex;
 #endif
-	} while( toFree );
-
-	deleteQueueIndex = ( deleteQueueIndex + 1 ) % 3;
 }
 
 #ifdef __PS3__
 void  CompressedTileStorage::compress_SPU(int upgradeBlock/*=-1*/)
 {
-	EnterCriticalSection(&cs_write);
+	StorageLock lock(cs_write);
 	static unsigned char compBuffer[32768+4096]  __attribute__((__aligned__(16)));
 	CompressedTileStorage_compress_dataIn& dataIn = g_compressTileDataIn[0];
 	dataIn.allocatedSize = allocatedSize;
@@ -846,14 +913,13 @@ void  CompressedTileStorage::compress_SPU(int upgradeBlock/*=-1*/)
 
 	if(dataIn.neededCompressed)
 	{
-		unsigned char *newIndicesAndData = (unsigned char *)XPhysicalAlloc(dataIn.newAllocatedSize, MAXULONG_PTR, 4096, PAGE_READWRITE);//(unsigned char *)malloc( memToAlloc );
+		unsigned char *newIndicesAndData = allocateChunkBytes(dataIn.newAllocatedSize);
 		memcpy(newIndicesAndData, compBuffer, dataIn.newAllocatedSize);
 		queueForDelete( indicesAndData );
 		indicesAndData = newIndicesAndData;
 		allocatedSize = dataIn.newAllocatedSize;
 	}
 
-	LeaveCriticalSection(&cs_write);
 
 }
 #endif
@@ -870,13 +936,12 @@ void  CompressedTileStorage::compress(int upgradeBlock/*=-1*/)
 
 	unsigned char tempdata[64];
 	unsigned short _blockIndices[512];
+	StorageLock lock(cs_write);
 
 	// If this is already fully compressed, early out
-	if( ( allocatedSize == 1024 ) && ( upgradeBlock == -1 ) ) return;
+	if (indicesAndData == NULL || (allocatedSize == IndexBytes && upgradeBlock == -1)) return;
 
 	bool needsCompressed = ( upgradeBlock > -1 );	// If an upgrade block is specified, we'll always need to recompress - otherwise default to false
-
-	EnterCriticalSection(&cs_write);
 
 	unsigned short *blockIndices = (unsigned short *)indicesAndData;
 	unsigned char *data = indicesAndData + 1024;
@@ -933,7 +998,7 @@ void  CompressedTileStorage::compress(int upgradeBlock/*=-1*/)
 				// AP - Vita isn't so great at shifting 64bits. The top biggest CPU time sink after profiling is __ashldi3 (64bit shift) at 3%
 				// lets use 32bit values instead
 				unsigned int usedFlags[8] = {0,0,0,0,0,0,0,0};
-				__int32 i32_1 = 1;
+				unsigned int i32_1 = 1;
 				for( int j = 0; j < 64; j++ )			// This loop of 64 is to go round the 4x4x4 tiles in the block
 				{
 					int tiletype = unpacked_data[j];
@@ -951,7 +1016,7 @@ void  CompressedTileStorage::compress(int upgradeBlock/*=-1*/)
 #else
 
 				__uint64 usedFlags[4] = {0,0,0,0};
-				__int64 i64_1 = 1;	// MGH - instead of 1i64, which is MS specific
+				__uint64 i64_1 = 1;	// MGH - instead of 1i64, which is MS specific
 				for( int j = 0; j < 64; j++ )			// This loop of 64 is to go round the 4x4x4 tiles in the block
 				{
 					int tiletype = unpacked_data[j];
@@ -1048,7 +1113,8 @@ void  CompressedTileStorage::compress(int upgradeBlock/*=-1*/)
 	if( needsCompressed )
 	{
 		memToAlloc += 1024; // For the indices
-		unsigned char *newIndicesAndData = (unsigned char *)XPhysicalAlloc(memToAlloc, MAXULONG_PTR, 4096, PAGE_READWRITE);//(unsigned char *)malloc( memToAlloc );
+		unsigned char *newIndicesAndData = allocateChunkBytes(memToAlloc);
+#ifndef XSDK_PORT
 		if( newIndicesAndData == NULL )
 		{
 			DWORD lastError = GetLastError();
@@ -1058,6 +1124,7 @@ void  CompressedTileStorage::compress(int upgradeBlock/*=-1*/)
 			__debugbreak();
 #endif
 		}
+#endif
 		unsigned char *pucData = newIndicesAndData + 1024;
 		unsigned short usDataOffset = 0;
 		unsigned short *newIndices = (unsigned short *) newIndicesAndData;
@@ -1085,8 +1152,8 @@ void  CompressedTileStorage::compress(int upgradeBlock/*=-1*/)
 						else
 						{
 							packed_data = data + ( ( blockIndices[i] >> INDEX_OFFSET_SHIFT ) & INDEX_OFFSET_MASK);
-							usDataOffset = (usDataOffset + 3 ) & 0xfffc;
-							XMemCpy( pucData + usDataOffset, packed_data, 64 );
+							usDataOffset = alignPayload(usDataOffset, pucData);
+							copyPayload( pucData + usDataOffset, packed_data, 64 );
 							newIndices[i] |= ( usDataOffset & INDEX_OFFSET_MASK) << INDEX_OFFSET_SHIFT;
 							usDataOffset += 64;
 						}
@@ -1100,7 +1167,7 @@ void  CompressedTileStorage::compress(int upgradeBlock/*=-1*/)
 					int dataSize = 8 << indexTypeOld;		// 8, 16 or 32 bytes of per-tile storage
 					dataSize += 1 << ( 1 << indexTypeOld );	// 2, 4 or 16 bytes to store each tile type
 					newIndices[i] |= ( usDataOffset & INDEX_OFFSET_MASK) << INDEX_OFFSET_SHIFT;
-					XMemCpy( pucData + usDataOffset, packed_data, dataSize );
+					copyPayload( pucData + usDataOffset, packed_data, dataSize );
 					usDataOffset += dataSize;
 					done = true;
 				}
@@ -1119,7 +1186,7 @@ void  CompressedTileStorage::compress(int upgradeBlock/*=-1*/)
 					{
 						unpacked_data  = tempdata;
 						int value = ( blockIndices[i] >> INDEX_TILE_SHIFT ) & INDEX_TILE_MASK;
-						XMemSet( tempdata, value, 64 );
+						fillPayload( tempdata, value, 64 );
 					}
 					else
 					{
@@ -1168,8 +1235,8 @@ void  CompressedTileStorage::compress(int upgradeBlock/*=-1*/)
 					}
 					else
 					{
-						usDataOffset = (usDataOffset + 3 ) & 0xfffc;									// Make sure offset is 4 byte aligned
-						XMemCpy( pucData + usDataOffset, unpacked_data, 64 );
+						usDataOffset = alignPayload(usDataOffset, pucData);									// Make sure offset is 4 byte aligned
+						copyPayload( pucData + usDataOffset, unpacked_data, 64 );
 						newIndices[i] |= ( usDataOffset & INDEX_OFFSET_MASK) << INDEX_OFFSET_SHIFT;
 						usDataOffset += 64;
 					}
@@ -1178,7 +1245,6 @@ void  CompressedTileStorage::compress(int upgradeBlock/*=-1*/)
 				{
 					int bitspertile = 1 << indexTypeNew;		// will be 1, 2 or 4 (from index values of 0, 1, 2)
 					int tiletypecount = 1 << bitspertile;		// will be 2, 4 or 16 (from index values of 0, 1, 2)
-					int tiletypemask = tiletypecount - 1;		// will be 1, 3 or 15 (from index values of 0, 1, 2)
 					int tiledatasize = 8 << indexTypeNew;		// will be 8, 16 or 32 (from index values of 0, 1, 2)
 					int indexshift = 3 - indexTypeNew;			// will be 3, 2 or 1 (from index values of 0, 1, 2)
 					int indexmask_bits = 7 >> indexTypeNew;		// will be 7, 3 or 1 (from index values of 0, 1, 2)
@@ -1186,8 +1252,8 @@ void  CompressedTileStorage::compress(int upgradeBlock/*=-1*/)
 
 					tile_types = pucData + usDataOffset;
 					repacked = tile_types + tiletypecount;
-					XMemSet(tile_types, 255, tiletypecount);
-					XMemSet(repacked, 0,tiledatasize);
+					fillPayload(tile_types, 255, tiletypecount);
+					fillPayload(repacked, 0,tiledatasize);
 					newIndices[i] |= ( usDataOffset & INDEX_OFFSET_MASK) << INDEX_OFFSET_SHIFT;
 					usDataOffset += tiletypecount + tiledatasize;
 					int count = 0;
@@ -1211,16 +1277,19 @@ void  CompressedTileStorage::compress(int upgradeBlock/*=-1*/)
 		indicesAndData = newIndicesAndData;
 		allocatedSize = memToAlloc;
 	}
-	LeaveCriticalSection(&cs_write);
 }
 
 int CompressedTileStorage::getAllocatedSize(int *count0, int *count1, int *count2, int *count4, int *count8)
 {
+#ifdef XSDK_PORT
+	StorageLock lock(cs_write);
+#endif
 	*count0 = 0;
 	*count1 = 0;
 	*count2 = 0;
 	*count4 = 0;
 	*count8 = 0;
+	if (indicesAndData == NULL) return 0;
 
 	unsigned short *blockIndices = (unsigned short *)indicesAndData;
 	for(int i = 0; i < 512; i++ )
@@ -1255,6 +1324,10 @@ int CompressedTileStorage::getAllocatedSize(int *count0, int *count1, int *count
 
 int CompressedTileStorage::getHighestNonEmptyY()
 {
+#ifdef XSDK_PORT
+	StorageLock lock(cs_write);
+#endif
+	if (indicesAndData == NULL) return -1;
 	unsigned short *blockIndices = (unsigned short *)indicesAndData;
 	unsigned int highestYBlock = 0;
 	bool found = false;
@@ -1301,17 +1374,19 @@ int CompressedTileStorage::getHighestNonEmptyY()
 
 void CompressedTileStorage::write(DataOutputStream *dos)
 {
+#ifdef XSDK_PORT
+	StorageLock lock(cs_write);
+#endif
 	dos->writeInt(allocatedSize);
 	if(indicesAndData)
 	{
-		if(LOCALSYTEM_ENDIAN == BIGENDIAN)
+		if (SwapStorageIndices)
 		{
 			// The first 1024 bytes are an array of shorts, so we need to reverse the endianness
-			byteArray indicesCopy(1024);
-			memcpy(indicesCopy.data, indicesAndData, 1024);
-			reverseIndices(indicesCopy.data);
-			dos->write(indicesCopy);
-			delete [] indicesCopy.data;
+			byte indicesCopy[IndexBytes];
+			memcpy(indicesCopy, indicesAndData, sizeof(indicesCopy));
+			reverseIndices(indicesCopy);
+			dos->write(byteArray(indicesCopy, sizeof(indicesCopy)));
 
 			// Write the rest of the data
 			if(allocatedSize > 1024)
@@ -1330,32 +1405,63 @@ void CompressedTileStorage::write(DataOutputStream *dos)
 
 void CompressedTileStorage::read(DataInputStream *dis)
 {
+#ifdef XSDK_PORT
+	const int size = dis->readInt();
+	if (size != 0 && (size < IndexBytes || size > RawBytes || (size & 1))) throw DataFormatError();
+
+	CompressedTileStorage decoded;
+	if (size != 0)
+	{
+		decoded.indicesAndData = allocateChunkBytes(size);
+		decoded.allocatedSize = size;
+		if (!dis->readFully(byteArray(decoded.indicesAndData, size))) throw DataFormatError();
+		if (SwapStorageIndices) reverseIndices(decoded.indicesAndData);
+
+		const unsigned short *indices = reinterpret_cast<const unsigned short *>(decoded.indicesAndData);
+		const int payloadSizes[] = {10, 20, 48, 64};
+		int payloadEnd = 0;
+		for (int i = 0; i < IndexBytes / 2; ++i)
+		{
+			const int entry = indices[i];
+			const int type = entry & INDEX_TYPE_MASK;
+			if (type == INDEX_TYPE_0_OR_8_BIT && (entry & INDEX_TYPE_0_BIT_FLAG)) continue;
+			const int offset = (entry >> INDEX_OFFSET_SHIFT) & INDEX_OFFSET_MASK;
+			if (offset < payloadEnd || offset + payloadSizes[type] > size - IndexBytes) throw DataFormatError();
+			payloadEnd = offset + payloadSizes[type];
+		}
+		decoded.compress();
+	}
+
+	StorageLock lock(cs_write);
+	std::swap(indicesAndData, decoded.indicesAndData);
+	std::swap(allocatedSize, decoded.allocatedSize);
+#else
 	allocatedSize = dis->readInt();
 	if(allocatedSize > 0)
 	{
 		// This delete should be safe to do in a non-thread safe way as the chunk is fully read before any external reference is available to it from another thread
 		if( indicesAndData )
 		{
-			XPhysicalFree(indicesAndData);
+			freeChunkBytes(indicesAndData);
 		}
-		indicesAndData = (unsigned char *)XPhysicalAlloc(allocatedSize, MAXULONG_PTR, 4096, PAGE_READWRITE);
+		indicesAndData = allocateChunkBytes(allocatedSize);
 
 		byteArray wrapper(indicesAndData, allocatedSize);
 		dis->readFully(wrapper);
-		if(LOCALSYTEM_ENDIAN == BIGENDIAN)
+		if (SwapStorageIndices)
 		{
 			reverseIndices(indicesAndData);
 		}
 
 		compress();
 	}
+#endif
 }
 
 void CompressedTileStorage::reverseIndices(unsigned char *indices)
 {
-	unsigned short *blockIndices = (unsigned short *)indices;
-	for( int i = 0; i < 512; i++ )
+	for (int i = 0; i < IndexBytes; i += 2)
 	{
-		System::ReverseUSHORT(&blockIndices[i]);
+		std::swap(indices[i], indices[i + 1]);
 	}
 }

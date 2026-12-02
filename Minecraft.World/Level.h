@@ -160,6 +160,7 @@ private:
 
 	// 4J Stu - Added these ctors to handle init of member variables
 	void _init();
+	void loadVillages(int dimensionId);
 	void _init(shared_ptr<LevelStorage>levelStorage, const wstring& levelName, LevelSettings *levelSettings, Dimension *fixedDimension, bool doCreateChunkSource = true);
 
 public:

@@ -1,15 +1,22 @@
 #include "stdafx.h"
 #include "InputOutputStream.h"
 #include "NbtIo.h"
+#ifdef XSDK_PORT
+#include "System.h"
+#endif
 
 CompoundTag *NbtIo::readCompressed(InputStream *in)
 {
+#ifndef XSDK_PORT
 	MemSect(26);
+#endif
 	// 4J - this was using a try/finally block
 	DataInputStream dis = DataInputStream(in); // 4J - was new GZIPInputStream as well
 	CompoundTag *ret = NbtIo::read((DataInput *)&dis);
 	dis.close();
+#ifndef XSDK_PORT
 	MemSect(0);
+#endif
 	return ret;
 }
 
@@ -50,6 +57,19 @@ byteArray NbtIo::compress(CompoundTag *tag)
 
 CompoundTag *NbtIo::read(DataInput *dis)
 {
+#ifdef XSDK_PORT
+	DataInput::NbtScope scope(*dis);
+	try
+	{
+		unique_ptr<Tag> tag(Tag::readNamedTag(dis));
+		if (tag->getId() == Tag::TAG_Compound) return static_cast<CompoundTag *>(tag.release());
+	}
+	catch (const DataFormatError &)
+	{
+		return NULL;
+	}
+	return NULL;
+#else
 	Tag *tag = Tag::readNamedTag(dis);
 
 	if( tag->getId() == Tag::TAG_Compound ) return (CompoundTag *)tag;
@@ -57,6 +77,7 @@ CompoundTag *NbtIo::read(DataInput *dis)
 	if(tag!=NULL) delete tag;
 	// Root tag must be a named compound tag
 	return NULL;
+#endif
 }
 
 void NbtIo::write(CompoundTag *tag, DataOutput *dos)

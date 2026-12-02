@@ -1,16 +1,18 @@
 #include "stdafx.h"	
 #include "Random.h"
 #include "System.h"
+#include <limits.h>
 
 Random::Random()
 {
-	// 4J - jave now uses the system nanosecond counter added to a "seedUniquifier" to get an initial seed. Our nanosecond timer is actually only millisecond accuate, so
-	// use QueryPerformanceCounter here instead
-	__int64 seed;
-	QueryPerformanceCounter((LARGE_INTEGER *)&seed);
-	seed += 8682522807148012LL;
-
-	setSeed(seed);
+#ifdef XSDK_PORT
+	const __int64 timestamp = System::nanoTime();
+#else
+	LARGE_INTEGER counter;
+	QueryPerformanceCounter(&counter);
+	const __int64 timestamp = counter.QuadPart;
+#endif
+	setSeed(timestamp + 8682522807148012LL);
 }
 
 Random::Random(__int64 seed)
@@ -26,8 +28,12 @@ void Random::setSeed(__int64 s)
 
 int Random::next(int bits)
 {
-    seed = (seed * 0x5DEECE66DLL + 0xBLL) & ((1LL << 48) - 1);
-    return (int)(seed >> (48 - bits));
+    // The Java LCG intentionally wraps before retaining the low 48 bits.
+    seed = (static_cast<__uint64>(seed) * 0x5DEECE66DULL + 0xBULL) & ((1ULL << 48) - 1);
+    const unsigned int value = static_cast<unsigned int>(seed >> (48 - bits));
+    int result;
+    memcpy(&result, &value, sizeof(result));
+    return result;
 }
 
 void Random::nextBytes(byte *bytes, unsigned int count)
@@ -86,7 +92,7 @@ int Random::nextInt(int n)
 	{
         bits = next(31);
         val = bits % n;
-    } while(bits - val + (n-1) < 0);
+    } while (bits - val > INT_MAX - (n - 1));
     return val;
 }
 
@@ -97,7 +103,13 @@ float Random::nextFloat()
 
 __int64 Random::nextLong()
 {
-	return ((__int64)next(32) << 32) + next(32);
+	const __uint64 high = static_cast<__uint64>(next(32));
+	const __uint64 low = static_cast<__uint64>(next(32));
+	// Java sign-extends the second int before adding it to the upper word.
+	const __uint64 bits = (high << 32) + low;
+	__int64 result;
+	memcpy(&result, &bits, sizeof(result));
+	return result;
 }
 
 bool Random::nextBoolean()
