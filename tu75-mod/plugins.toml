@@ -1,0 +1,9 @@
+title_name = "Minecraft Xbox 360 Edition"
+title_id = "584111F7"
+
+[[plugin]]
+name = "TU75 Villager Mod Loader Check"
+file = "tu75_villager_mod.xex"
+desc = "Logs attachment to the original Minecraft XBLA executable with TU75 active."
+hash = "BDE547F889706D91"
+is_enabled = true

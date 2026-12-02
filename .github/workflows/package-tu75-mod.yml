@@ -1,0 +1,33 @@
+name: Package TU75 Villager Mod
+
+on:
+  push:
+    branches: ['xbox360/tu75-mod-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tu75-mod
+
+      - name: Attach patch bundle to its draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#xbox360/}"
+          release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish)
+          jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' <<< "$release"
+
+          archive="$RUNNER_TEMP/Minecraft-$tag-xenia.zip"
+          (
+            cd tu75-mod
+            zip -q "$archive" '584111F7 - Minecraft TU75 Villager Offers.patch.toml' README.md
+          )
+          gh release upload "$tag" "$archive" --repo "$GITHUB_REPOSITORY"

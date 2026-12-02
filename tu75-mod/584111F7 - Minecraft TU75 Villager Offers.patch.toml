@@ -1,0 +1,15 @@
+title_name = "Minecraft Xbox 360 Edition"
+title_id = "584111F7"
+hash = "BDE547F889706D91"
+
+[[patch]]
+name = "TU75 Villagers - 16 uses for new default offers"
+desc = "Raises the stock limit from 7 to 16 for offers created by the default recipe initializer."
+author = "TU75 Villager Mod"
+is_enabled = true
+
+# MerchantRecipe initializer loads 7 into r11 and stores it to maxUses at
+# offset 0x1c. Use 16 for this default while preserving each other field.
+[[patch.be32]]
+address = 0x8246F89C
+value = 0x39600010
