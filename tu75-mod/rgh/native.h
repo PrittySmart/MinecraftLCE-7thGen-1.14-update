@@ -19,7 +19,11 @@ enum {
     VillageTickCountdown = 0x764,
     TradingPlayer = 0x774,
     Offers = 0x77C,
+    MerchantUpdateTimer = 0x780,
     CareerLevel = 0x7A8,
+    OfferUses = 0x18,
+    OfferMaxUses = 0x1C,
+    EditedCareerLevel = 1000,
     ProfessionCount = 6,
     Nitwit = 5,
 };
@@ -56,6 +60,8 @@ bool tu75_server_villager(const void *villager);
 int tu75_career_levels(int profession, int career);
 int tu75_villager_profession(const void *villager);
 int tu75_villager_career(const void *villager);
+void tu75_retain_shared(GameSharedPtr *out, const GameSharedPtr *source);
+void tu75_release_shared(GameSharedPtr pointer);
 bool tu75_set_career(void *villager, int raw_profession, int career);
 void tu75_replace_offers(void *villager, MerchantOffers *replacement);
 void tu75_destroy_offers(MerchantOffers *offers);

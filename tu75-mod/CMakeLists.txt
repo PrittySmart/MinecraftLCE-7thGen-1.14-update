@@ -18,7 +18,7 @@ xsdk_add_plugin(tu75_villager_mod BASE ${TU75_XENIA_PLUGIN_BASE})
 add_executable(EnableTU75Villagers rgh/launcher.c)
 target_compile_features(EnableTU75Villagers PRIVATE c_std_17)
 target_compile_options(EnableTU75Villagers PRIVATE -Wall -Wextra -Werror)
-xsdk_add_xex(EnableTU75Villagers TITLE_ID 0x58565475 NAME "TU75 Villager Mod Loader" VERSION 0.4.1.0)
+xsdk_add_xex(EnableTU75Villagers TITLE_ID 0x58565475 NAME "TU75 Villager Mod Loader" VERSION 0.4.2.0)
 
 set(TU75_RGH_SOURCES rgh/plugin.c rgh/native.c rgh/villager.c rgh/workstations.c)
 add_library(tu75_villagers_rgh OBJECT ${TU75_RGH_SOURCES})

@@ -10,12 +10,9 @@ enum {
     MakeStack = 0x823D2D90,
     DestroyStack = 0x823C8AE8,
     TakeStack = 0x82229340,
-    CopyShared = 0x824F2308,
-    ReleaseShared = 0x82223410,
     EmptyStack = 0x82C6BEB4,
     MakeRecipe = 0x8246F8E8,
     GenerateOffers = 0x825FF318,
-    MerchantUpdateTimer = 0x780,
     PlayerGetItemInHand = 0x520,
     ItemMaxStackSlot = 0x24,
     GoldenHoe = 294,
@@ -56,16 +53,11 @@ static bool load_config(EditorConfig *config)
     return false;
 }
 
-static void release_shared(GameSharedPtr stack)
-{
-    if (stack.control) ((Destroy)(uintptr_t)ReleaseShared)(stack.control);
-}
-
 static bool build_stack(const EditorStack *spec, GameSharedPtr *out)
 {
     if (spec->id == 0) {
         const GameSharedPtr *empty = (const GameSharedPtr *)(uintptr_t)EmptyStack;
-        ((void (*)(GameSharedPtr *, void *, void *, bool))(uintptr_t)CopyShared)(out, empty->object, empty->control, false);
+        tu75_retain_shared(out, empty);
         return out->object != NULL;
     }
 
@@ -102,9 +94,9 @@ static void *build_recipe(const EditorTrade *trade)
             return recipe;
         }
     }
-    release_shared(buy);
-    release_shared(extra);
-    release_shared(sell);
+    tu75_release_shared(buy);
+    tu75_release_shared(extra);
+    tu75_release_shared(sell);
     return NULL;
 }
 
@@ -145,8 +137,10 @@ static bool apply_edit(void *villager, const EditorConfig *config)
         if (profession != Nitwit && !tu75_career_levels(profession, 1)) return false;
         if (!tu75_set_career(villager, raw, 0)) return false;
         tu75_replace_offers(villager, NULL);
-        write_int(villager, MerchantUpdateTimer, 0);
-        if (profession != Nitwit) ((Destroy)(uintptr_t)GenerateOffers)(villager);
+        if (profession != Nitwit) {
+            ((Destroy)(uintptr_t)GenerateOffers)(villager);
+            write_int(villager, CareerLevel, EditedCareerLevel);
+        }
         return true;
     }
 
@@ -162,8 +156,7 @@ static bool apply_edit(void *villager, const EditorConfig *config)
         return false;
     }
     tu75_replace_offers(villager, offers);
-    write_int(villager, CareerLevel, levels);
-    write_int(villager, MerchantUpdateTimer, 0);
+    write_int(villager, CareerLevel, EditedCareerLevel);
     return true;
 }
 
@@ -173,7 +166,7 @@ static bool holds_editor_tool(void *player, const void *hand)
     GameSharedPtr stack = {0};
     ((GetItemInHand)vtable[PlayerGetItemInHand / sizeof(*vtable)])(&stack, player, hand);
     const void *item = stack.object ? ((void *(*)(void *))(uintptr_t)ItemStackItem)(stack.object) : NULL;
-    release_shared(stack);
+    tu75_release_shared(stack);
     return item && item == ((GetItem)(uintptr_t)ItemById)(GoldenHoe);
 }
 
@@ -184,7 +177,7 @@ static bool editor_interact(void *villager, GameSharedPtr *player, const void *h
         !((bool (*)(void *))(uintptr_t)IsBaby)(villager) && holds_editor_tool(player->object, hand) &&
         load_config(&config)) {
         if (apply_edit(villager, &config)) {
-            if (player->control) ((Destroy)(uintptr_t)ReleaseShared)(player->control);
+            tu75_release_shared(*player);
             tu75_report("Applied villager edit. Use an empty hand to inspect the offers.");
             return true;
         }

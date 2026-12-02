@@ -2,7 +2,7 @@
 
 This mod targets the original XBLA title `584111F7`, media `7CD33B56`, with TU75 active. The update reports XEX version `0.0.80.1`. Xenia Canary identifies the updated executable by module hash `BDE547F889706D91`.
 
-Villager spawn eggs now produce nitwits. Adult nitwits can take a job when a supported workstation is nearby. Place a workstation within four blocks and wait about six seconds before opening the trade screen. The closest eligible block selects the villager's stock TU75 career. The offer list locks the career once the game generates it, which usually happens when you first open trading. Existing villagers with offers keep their career and stock. This build uses the stock block IDs, career values, trades, and save format.
+Villager spawn eggs produce nitwits. Untraded adults also become nitwits when they have no supported workstation within four blocks. Place or remove a workstation and wait about six seconds for an idle villager's job to update. The closest eligible block selects the stock TU75 career. Completing a trade or assigning a career through the editor locks the profession. This build uses the stock block IDs and villager save fields.
 
 | Villager career | Workstation in TU75 |
 | --- | --- |

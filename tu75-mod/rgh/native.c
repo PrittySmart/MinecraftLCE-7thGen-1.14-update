@@ -2,6 +2,19 @@
 
 typedef void (*SetEntityInt)(void *data, const int *accessor, int value, bool dirty);
 
+void tu75_retain_shared(GameSharedPtr *out, const GameSharedPtr *source)
+{
+    const uintptr_t copy_shared = 0x824F2308;
+    ((void (*)(GameSharedPtr *, void *, void *, bool))copy_shared)(
+        out, source->object, source->control, false);
+}
+
+void tu75_release_shared(GameSharedPtr pointer)
+{
+    const uintptr_t release_shared = 0x82223410;
+    if (pointer.control) ((void (*)(void *))release_shared)(pointer.control);
+}
+
 bool tu75_matches(uintptr_t address, const uint32_t *expected, size_t count)
 {
     const volatile uint32_t *words = (const volatile uint32_t *)address;
@@ -83,5 +96,6 @@ void tu75_replace_offers(void *villager, MerchantOffers *replacement)
     MerchantOffers **field = (MerchantOffers **)((uint8_t *)villager + Offers);
     MerchantOffers *previous = *field;
     *field = replacement;
+    write_int(villager, MerchantUpdateTimer, 0);
     tu75_destroy_offers(previous);
 }
