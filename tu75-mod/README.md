@@ -2,19 +2,38 @@
 
 This mod targets the original XBLA title `584111F7`, media `7CD33B56`, with TU75 active. The update reports XEX version `0.0.80.1`. Xenia Canary identifies the updated executable by module hash `BDE547F889706D91`.
 
-The first patch changes the default stock of newly created merchant offers from 7 to 16. It changes one instruction in the default recipe initializer. Offers with an explicit limit continue to use that limit. Existing saved offers retain their saved stock. The mod uses the stock item IDs and save format.
+The RGH module enables nearby workstations for adult villagers whose offer list has yet to be generated. Place a workstation within four blocks and wait about six seconds before opening the trade screen. The closest eligible block selects the villager's stock TU75 career. The offer list locks the career once the game generates it, which usually happens when you first open trading. Existing saved offers keep their career and stock. This build uses the stock block IDs, career values, trades, and save format.
+
+| Villager career | Workstation in TU75 |
+| --- | --- |
+| Farmer | Hay bale |
+| Fisherman | Chest |
+| Shepherd | Note block |
+| Fletcher | Tripwire hook |
+| Librarian | Bookshelf |
+| Cartographer | Crafting table |
+| Cleric | Brewing stand |
+| Armorer | Furnace, lit or unlit |
+| Weaponsmith | Anvil |
+| Toolsmith | Iron block |
+| Butcher | Coal block |
+| Leatherworker | Cauldron |
+
+The mason needs a new trade table. Villager bed claiming, work schedules, and trade XP are outside this build. Cartographers use the crafting table pending a separate appearance plugin.
+
+New merchant offers that use the default stock have 16 uses. Offers with an explicit limit use that limit.
 
 ## Xbox 360 RGH
 
-Use an RGH console running DashLaunch and your installed XBLA Minecraft with TU75 active. The bundle includes a launcher and a native patch module. The launcher calls DashLaunch to keep the module loaded while you switch from Aurora to Minecraft.
+Use an RGH console and your installed XBLA Minecraft with TU75 active. The bundle includes a launcher and a native module. The included launcher uses DashLaunch. You can also load the module through XBGuard.
 
 1. Extract the RGH ZIP to its own folder on the console. Keep `EnableTU75Villagers.xex` and `tu75_villagers_rgh.xex` together.
-2. Open `EnableTU75Villagers.xex` from Aurora's File Manager. When it says **Armed**, close the message and start Minecraft normally with TU75 enabled.
-3. After Minecraft starts, check `TU75Villagers.log` in the extracted folder. A successful run reports `Applied TU75 trade patch. New default offers have 16 uses.` If the loader itself reports an error, check `EnableTU75Villagers.log`.
+2. Load `tu75_villagers_rgh.xex` in XBGuard's Module Explorer, or open `EnableTU75Villagers.xex` from Aurora's File Manager. When the launcher says **Armed**, close the message. Start Minecraft normally with TU75 enabled.
+3. Check `TU75Villagers.log` for `Installed TU75 villager workstation hook.` With the included launcher the log is in the extracted folder. With XBGuard it can be beside the dashboard executable. If the launcher reports an error, check `EnableTU75Villagers.log`.
 
-The module checks the running title ID, media ID, TU version, image layout and the original instructions before changing one byte. It handles the first Minecraft launch after arming. Run the launcher again for another session. Exiting Minecraft clears the applied change in memory. Rebooting also clears any pending module. A world saved after generating patched offers may keep their saved limits.
+The module checks the running title ID, media ID, TU version, image layout and original instructions before applying the hooks. It stays loaded so Minecraft can call it on villager ticks. Reboot the console to disable or replace the module. A world saved after generating patched careers and offers keeps those stock career and offer records.
 
-The RGH build uses an existing DashLaunch installation. You can start it on the console without a Windows PC. The build targets a module address in the system plugin range free on kernel 17559. The patch logic was verified in Xenia against the original TU75 executable. The DashLaunch session handoff and writes on physical hardware still need a console test.
+The module targets kernel 17559. The workstation hook was verified to attach in Xenia against the original TU75 executable. The previous module ran on RGH through XBGuard. In-world workstation assignment on hardware still needs a console test.
 
 ## Xenia Canary
 
@@ -22,11 +41,11 @@ The RGH build uses an existing DashLaunch installation. You can start it on the 
 2. Copy the `.patch.toml` file into the `patches` folder under Xenia's storage root. Enable `apply_patches`, then restart the game.
 3. Look for `TU75 Villagers - 16 uses for new default offers` in the Xenia log. Restart with `is_enabled = false` or remove the patch file to restore the stock default. Any offers saved while the patch was enabled can retain their saved limit.
 
-The Xenia ZIP contains the patch and these instructions. Xenia loaded the original TU75 executable and the expected instruction changed from `39600007` to `39600010`. The adjacent instructions matched the stock image. The game reached its main menu with the patch enabled and the missing base resources staged locally. In-game trading, workstations, employment, and XP levels are still pending.
+The Xenia ZIP contains the default-offer patch and these instructions. Xenia loaded the original TU75 executable and verified the expected instruction change from `39600007` to `39600010`. Workstation assignment is in the RGH module.
 
 ## Loader development
 
-`rgh/launcher.c` is the Aurora entry point and `rgh/plugin.c` applies the session patch. `TU75_XENIA_ATTACH_TEST=ON` builds a synchronous test entry point for the same patch routine without DashLaunch. The Linux Xenia Canary plugin loader used in development can abort after attachment. For Xenia gameplay, install the `.patch.toml` file.
+`rgh/launcher.c` is the Aurora entry point. `rgh/plugin.c` applies the session patch, `rgh/villager.c` holds the TU75 native addresses and hook, and `rgh/workstations.c` selects the nearby block. `TU75_XENIA_ATTACH_TEST=ON` builds a synchronous test entry point for attachment without DashLaunch. The Linux Xenia Canary plugin loader used in development can abort after attachment. For Xenia gameplay with increased default offer stock, install the `.patch.toml` file.
 
 To cross-build the RGH bundle, use xsdk commit `9e6de98f6b5d737bce0fecd2864edae94bdd2637`. Build `build/libxsdk.a` and `build/libxsdk_plugin.a`, then configure from the repository root.
 

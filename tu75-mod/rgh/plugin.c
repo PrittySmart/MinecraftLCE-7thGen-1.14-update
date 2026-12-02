@@ -1,4 +1,5 @@
 #include "api.h"
+#include "villager.h"
 #include "xsdk/plugin.h"
 
 enum {
@@ -38,14 +39,21 @@ static void report(const char *message)
 #endif
 }
 
+static void flush_instruction(uintptr_t address)
+{
+    __asm__ volatile("dcbst 0,%0; sync; icbi 0,%0; sync; isync" : : "r"(address) : "memory");
+    const SweepIcacheRange sweep_icache = (SweepIcacheRange)tu75_export("xboxkrnl.exe", KeSweepIcacheRangeOrdinal);
+    if (sweep_icache) sweep_icache((void *)address, sizeof(uint32_t));
+}
+
+void tu75_write_instruction(uintptr_t address, uint32_t value)
+{
+    *(volatile uint32_t *)address = value;
+    flush_instruction(address);
+}
+
 static void apply_trade_limit(HANDLE title)
 {
-    const LDR_DATA_TABLE_ENTRY *image = (const void *)(uintptr_t)title;
-    if (!MmIsAddressValid(image) || image->image_base != Tu75ImageBase || image->image_size != Tu75ImageSize) {
-        report("Skipped Minecraft because the loaded image layout differs from TU75 XBLA.");
-        return;
-    }
-
     const uintptr_t instruction = RecipeLimitInstruction;
     const volatile uint32_t *recipe = (const volatile uint32_t *)(instruction - sizeof(uint32_t));
     const size_t count = sizeof stock_recipe / sizeof stock_recipe[0];
@@ -72,7 +80,6 @@ static void apply_trade_limit(HANDLE title)
         report("Skipped the trade patch because TU75 code had unexpected page protection.");
         return;
     }
-    const SweepIcacheRange sweep_icache = (SweepIcacheRange)tu75_export("xboxkrnl.exe", KeSweepIcacheRangeOrdinal);
     if (*XexExecutableModuleHandle != title || recipe[InstructionIndex] != stock_recipe[InstructionIndex]) {
         report("Skipped the trade patch because the running game changed.");
         return;
@@ -81,8 +88,7 @@ static void apply_trade_limit(HANDLE title)
     // Retail RGH kernels allow writes to title code even when Mm reports
     // execute/read. PowerPC is big endian, so update only the immediate byte.
     *(volatile uint8_t *)(instruction + 3) = PatchedLimit;
-    __asm__ volatile("dcbst 0,%0; sync; icbi 0,%0; sync; isync" : : "r"(instruction) : "memory");
-    if (sweep_icache) sweep_icache((void *)instruction, sizeof(uint32_t));
+    flush_instruction(instruction);
     if (*XexExecutableModuleHandle != title || recipe[InstructionIndex] != patched) {
         report("Could not verify the TU75 trade limit after writing it.");
         return;
@@ -90,8 +96,6 @@ static void apply_trade_limit(HANDLE title)
     report("Applied TU75 trade patch. New default offers have 16 uses.");
 }
 
-// False also covers titles that are still starting. The session loader waits
-// for the first Minecraft launch so it never changes the dashboard or other games.
 static bool on_minecraft_launch(HANDLE title)
 {
     const GetExecutionId read_id = (GetExecutionId)tu75_export("xam.xex", XamGetExecutionIdOrdinal);
@@ -100,10 +104,22 @@ static bool on_minecraft_launch(HANDLE title)
         !MmIsAddressValid(id) || id->title_id != MinecraftTitleId) {
         return false;
     }
-    if (id->media_id == XblaMediaId && id->version == Tu75Version) {
-        apply_trade_limit(title);
-    } else {
+    if (id->media_id != XblaMediaId || id->version != Tu75Version) {
         report("Skipped Minecraft because it is not the matched XBLA release with TU75 active.");
+        return true;
+    }
+
+    const LDR_DATA_TABLE_ENTRY *image = (const void *)(uintptr_t)title;
+    if (!MmIsAddressValid(image) || image->image_base != Tu75ImageBase || image->image_size != Tu75ImageSize) {
+        report("Skipped Minecraft because the loaded image layout differs from TU75 XBLA.");
+        return true;
+    }
+
+    apply_trade_limit(title);
+    if (tu75_install_workstations(title)) {
+        report("Installed TU75 villager workstation hook.");
+    } else {
+        report("Skipped TU75 villager workstations because the hook could not be verified.");
     }
     return true;
 }
@@ -128,10 +144,16 @@ void plugin_main(HANDLE module)
 
     const int64_t interval = -2500000; // 250 ms in NT's 100 ns units
     HANDLE previous = 0;
+    bool handled = false;
+    // The game calls into this module on villager ticks. Stay resident until reboot.
     for (;;) {
         const HANDLE title = *XexExecutableModuleHandle;
-        if (title && title == previous && on_minecraft_launch(title)) return;
-        previous = title;
+        if (title != previous) {
+            previous = title;
+            handled = false;
+        } else if (title && !handled) {
+            handled = on_minecraft_launch(title);
+        }
         KeDelayExecutionThread(0, 0, &interval);
     }
 }
