@@ -1,5 +1,13 @@
 #include "api.h"
+#ifdef TU75_EDITOR_PLUGIN
+#include "editor.h"
+#define TU75_REPORT_PREFIX "tu75-villager-editor: "
+#define TU75_MODULE_LOG "TU75VillagerEditor.log"
+#else
 #include "villager.h"
+#define TU75_REPORT_PREFIX "tu75-villagers: "
+#define TU75_MODULE_LOG TU75_LOG_FILENAME
+#endif
 #include "xsdk/plugin.h"
 
 enum {
@@ -27,13 +35,15 @@ typedef struct {
 typedef uint32_t (*GetExecutionId)(const ExecutionId **execution_id);
 typedef void (*SweepIcacheRange)(void *address, uint32_t count);
 
+#ifndef TU75_EDITOR_PLUGIN
 static const uint32_t stock_recipe[] = {
     0x4BDB3B79, 0x39600007, 0x93DF0018, 0x39400001, 0x917F001C, 0x995F0020,
 };
+#endif
 
-static void report(const char *message)
+void tu75_report(const char *message)
 {
-    DbgPrint("tu75-villagers: %s\n", message);
+    DbgPrint(TU75_REPORT_PREFIX "%s\n", message);
 #ifndef TU75_TEST_ATTACH
     xsdk_plugin_log("%s", message);
 #endif
@@ -52,6 +62,7 @@ void tu75_write_instruction(uintptr_t address, uint32_t value)
     flush_instruction(address);
 }
 
+#ifndef TU75_EDITOR_PLUGIN
 static void apply_trade_limit(HANDLE title)
 {
     const uintptr_t instruction = RecipeLimitInstruction;
@@ -59,29 +70,29 @@ static void apply_trade_limit(HANDLE title)
     const size_t count = sizeof stock_recipe / sizeof stock_recipe[0];
     if (*XexExecutableModuleHandle != title || !MmIsAddressValid((const void *)recipe) ||
         !MmIsAddressValid((const void *)&recipe[count - 1])) {
-        report("Could not read the TU75 trade initializer.");
+        tu75_report("Could not read the TU75 trade initializer.");
         return;
     }
     const uint32_t patched = (stock_recipe[InstructionIndex] & ~UINT32_C(0xff)) | PatchedLimit;
     for (size_t i = 0; i < count; ++i) {
         const uint32_t word = recipe[i];
         if (word != stock_recipe[i] && (i != InstructionIndex || word != patched)) {
-            report("Skipped the trade patch because the original game instructions differed.");
+            tu75_report("Skipped the trade patch because the original game instructions differed.");
             return;
         }
     }
     if (recipe[InstructionIndex] == patched) {
-        report("TU75 default offer limit was already 16.");
+        tu75_report("TU75 default offer limit was already 16.");
         return;
     }
 
     const uint32_t protection = MmQueryAddressProtect(instruction);
     if (protection != PageExecuteRead && protection != PageExecuteReadWrite && protection != PAGE_READWRITE) {
-        report("Skipped the trade patch because TU75 code had unexpected page protection.");
+        tu75_report("Skipped the trade patch because TU75 code had unexpected page protection.");
         return;
     }
     if (*XexExecutableModuleHandle != title || recipe[InstructionIndex] != stock_recipe[InstructionIndex]) {
-        report("Skipped the trade patch because the running game changed.");
+        tu75_report("Skipped the trade patch because the running game changed.");
         return;
     }
 
@@ -90,11 +101,12 @@ static void apply_trade_limit(HANDLE title)
     *(volatile uint8_t *)(instruction + 3) = PatchedLimit;
     flush_instruction(instruction);
     if (*XexExecutableModuleHandle != title || recipe[InstructionIndex] != patched) {
-        report("Could not verify the TU75 trade limit after writing it.");
+        tu75_report("Could not verify the TU75 trade limit after writing it.");
         return;
     }
-    report("Applied TU75 trade patch. New default offers have 16 uses.");
+    tu75_report("Applied TU75 trade patch. New default offers have 16 uses.");
 }
+#endif
 
 static bool on_minecraft_launch(HANDLE title)
 {
@@ -105,22 +117,30 @@ static bool on_minecraft_launch(HANDLE title)
         return false;
     }
     if (id->media_id != XblaMediaId || id->version != Tu75Version) {
-        report("Skipped Minecraft because it is not the matched XBLA release with TU75 active.");
+        tu75_report("Skipped Minecraft because it is not the matched XBLA release with TU75 active.");
         return true;
     }
 
     const LDR_DATA_TABLE_ENTRY *image = (const void *)(uintptr_t)title;
     if (!MmIsAddressValid(image) || image->image_base != Tu75ImageBase || image->image_size != Tu75ImageSize) {
-        report("Skipped Minecraft because the loaded image layout differs from TU75 XBLA.");
+        tu75_report("Skipped Minecraft because the loaded image layout differs from TU75 XBLA.");
         return true;
     }
 
+#ifdef TU75_EDITOR_PLUGIN
+    if (tu75_install_editor(title)) {
+        tu75_report("Installed TU75 villager editor hook.");
+    } else {
+        tu75_report("Skipped TU75 villager editor because the hook could not be verified.");
+    }
+#else
     apply_trade_limit(title);
     if (tu75_install_workstations(title)) {
-        report("Installed TU75 villager workstation hook.");
+        tu75_report("Installed TU75 villager workstation and spawn egg hooks.");
     } else {
-        report("Skipped TU75 villager workstations because the hook could not be verified.");
+        tu75_report("Skipped TU75 villager workstations because the hooks could not be verified.");
     }
+#endif
     return true;
 }
 
@@ -139,8 +159,8 @@ void plugin_main(HANDLE module)
 {
     (void)module;
     char path[Tu75PathBytes];
-    if (tu75_sibling_path(path, TU75_LOG_FILENAME)) xsdk_plugin_log_open(path);
-    report("Armed for the next Minecraft launch.");
+    if (tu75_sibling_path(path, TU75_MODULE_LOG)) xsdk_plugin_log_open(path);
+    tu75_report("Armed for the next Minecraft launch.");
 
     const int64_t interval = -2500000; // 250 ms in NT's 100 ns units
     HANDLE previous = 0;

@@ -11,6 +11,7 @@ enum { Tu75PathBytes = 256 };
 #define TU75_LOG_FILENAME "TU75Villagers.log"
 
 void tu75_write_instruction(uintptr_t address, uint32_t value);
+void tu75_report(const char *message);
 
 static inline void *tu75_export(const char *name, uint32_t ordinal)
 {

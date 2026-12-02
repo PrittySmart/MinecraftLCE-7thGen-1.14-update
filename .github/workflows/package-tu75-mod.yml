@@ -50,7 +50,7 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$HOME/xsdk/cmake/xsdk.cmake" -DXSDK_TOOLCHAIN="$HOME/xsdk-gcc"
           cmake --build build-tu75
 
-      - name: Attach Xenia and RGH bundles to their draft
+      - name: Attach Xenia, RGH and editor bundles to their draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -66,8 +66,10 @@ jobs:
           )
 
           rgh_archive="$RUNNER_TEMP/Minecraft-$tag-rgh.zip"
+          editor_archive="$RUNNER_TEMP/Minecraft-$tag-editor.zip"
           stage="$RUNNER_TEMP/rgh"
-          mkdir -p "$stage/licenses"
+          editor="$RUNNER_TEMP/editor"
+          mkdir -p "$stage/licenses" "$editor"
           cp build-tu75/{EnableTU75Villagers,tu75_villagers_rgh}.xex "$stage/"
           cp tu75-mod/README.md "$stage/"
           cp "$HOME/xsdk/LICENSE" "$stage/licenses/xsdk-LICENSE.txt"
@@ -77,21 +79,33 @@ jobs:
           curl -fsSL --retry 3 "https://sourceware.org/pub/newlib/$newlib.tar.gz" -o "$tarball"
           printf '6ff27e3bf022666f43f7802255be680eeff722ac181b1725d21e2e8318604ee3  %s\n' "$tarball" | sha256sum -c
           tar -xOzf "$tarball" "$newlib/COPYING.NEWLIB" > "$stage/licenses/COPYING.NEWLIB"
-          (
-            cd "$stage"
-            python3 - <<'PY'
+          cp build-tu75/tu75_villager_editor.xex "$editor/"
+          cp tu75-mod/EDITOR.md "$editor/README.md"
+          cp tu75-mod/TU75VillagerEditor.example.txt "$editor/"
+          cp -R "$stage/licenses" "$editor/"
+          python3 - "$stage" "$editor" <<'PY'
           import struct
+          import sys
           from pathlib import Path
 
-          for name, system_dll in (("EnableTU75Villagers.xex", False), ("tu75_villagers_rgh.xex", True)):
-              header = Path(name).read_bytes()[:24]
-              assert header[:4] == b"XEX2", name
-              assert bool(struct.unpack_from(">I", header, 4)[0] & 2) == system_dll, name
+          for directory in map(Path, sys.argv[1:]):
+              for path in directory.glob("*.xex"):
+                  header = path.read_bytes()[:24]
+                  assert header[:4] == b"XEX2", path
+                  system_dll = path.name != "EnableTU75Villagers.xex"
+                  assert bool(struct.unpack_from(">I", header, 4)[0] & 2) == system_dll, path
           PY
+          (
+            cd "$stage"
             sha256sum ./*.xex > SHA256SUMS
             zip -qr "$rgh_archive" .
           )
-          for asset in "$archive" "$rgh_archive"; do
+          (
+            cd "$editor"
+            sha256sum ./*.xex > SHA256SUMS
+            zip -qr "$editor_archive" .
+          )
+          for asset in "$archive" "$rgh_archive" "$editor_archive"; do
             if ! jq -e --arg name "$(basename "$asset")" \
                  '.assets[] | select(.name == $name and .state == "uploaded")' <<< "$release" >/dev/null; then
               gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY"

@@ -2,7 +2,7 @@
 
 This mod targets the original XBLA title `584111F7`, media `7CD33B56`, with TU75 active. The update reports XEX version `0.0.80.1`. Xenia Canary identifies the updated executable by module hash `BDE547F889706D91`.
 
-The RGH module enables nearby workstations for adult villagers whose offer list has yet to be generated. Place a workstation within four blocks and wait about six seconds before opening the trade screen. The closest eligible block selects the villager's stock TU75 career. The offer list locks the career once the game generates it, which usually happens when you first open trading. Existing saved offers keep their career and stock. This build uses the stock block IDs, career values, trades, and save format.
+Villager spawn eggs now produce nitwits. Adult nitwits can take a job when a supported workstation is nearby. Place a workstation within four blocks and wait about six seconds before opening the trade screen. The closest eligible block selects the villager's stock TU75 career. The offer list locks the career once the game generates it, which usually happens when you first open trading. Existing villagers with offers keep their career and stock. This build uses the stock block IDs, career values, trades, and save format.
 
 | Villager career | Workstation in TU75 |
 | --- | --- |
@@ -29,11 +29,15 @@ Use an RGH console and your installed XBLA Minecraft with TU75 active. The bundl
 
 1. Extract the RGH ZIP to its own folder on the console. Keep `EnableTU75Villagers.xex` and `tu75_villagers_rgh.xex` together.
 2. Load `tu75_villagers_rgh.xex` in XBGuard's Module Explorer, or open `EnableTU75Villagers.xex` from Aurora's File Manager. When the launcher says **Armed**, close the message. Start Minecraft normally with TU75 enabled.
-3. Check `TU75Villagers.log` for `Installed TU75 villager workstation hook.` With the included launcher the log is in the extracted folder. With XBGuard it can be beside the dashboard executable. If the launcher reports an error, check `EnableTU75Villagers.log`.
+3. Check `TU75Villagers.log` for `Installed TU75 villager workstation and spawn egg hooks.` With the included launcher the log is in the extracted folder. With XBGuard it can be beside the dashboard executable. If the launcher reports an error, check `EnableTU75Villagers.log`.
 
 The module checks the running title ID, media ID, TU version, image layout and original instructions before applying the hooks. It stays loaded so Minecraft can call it on villager ticks. Reboot the console to disable or replace the module. A world saved after generating patched careers and offers keeps those stock career and offer records.
 
-The module targets kernel 17559. The workstation hook was verified to attach in Xenia against the original TU75 executable. The previous module ran on RGH through XBGuard. In-world workstation assignment on hardware still needs a console test.
+The module targets kernel 17559. The hooks were verified to attach in Xenia against the original TU75 executable. In-world testing on RGH hardware is pending.
+
+## Villager editor
+
+The optional `tu75_villager_editor.xex` is in a separate ZIP on the draft release. It can run on its own or alongside this module. The editor ZIP includes a preset and instructions for applying it to a selected villager with a golden hoe.
 
 ## Xenia Canary
 

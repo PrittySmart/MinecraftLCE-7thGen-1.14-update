@@ -1,0 +1,87 @@
+#include "native.h"
+
+typedef void (*SetEntityInt)(void *data, const int *accessor, int value, bool dirty);
+
+bool tu75_matches(uintptr_t address, const uint32_t *expected, size_t count)
+{
+    const volatile uint32_t *words = (const volatile uint32_t *)address;
+    if (!MmIsAddressValid((const void *)words) || !MmIsAddressValid((const void *)&words[count - 1])) return false;
+    for (size_t i = 0; i < count; ++i) {
+        if (words[i] != expected[i]) return false;
+    }
+    return true;
+}
+
+bool tu75_server_villager(const void *villager)
+{
+    return *(const uintptr_t *)villager == VillagerVtable &&
+        pointer_at(villager, EntityLevel) &&
+        !((const uint8_t *)pointer_at(villager, EntityLevel))[LevelIsClient];
+}
+
+static const int *accessor_at(uintptr_t address)
+{
+    return *(const int *const *)address;
+}
+
+static const void *synched_entry(const void *data, const int *accessor)
+{
+    if (!data || !accessor || (unsigned)*accessor >= 255) return NULL;
+    return pointer_at(data, (size_t)(*accessor + 1) * sizeof(void *));
+}
+
+static int synched_int(const void *villager, uintptr_t address)
+{
+    const void *entry = synched_entry(pointer_at(villager, EntityData), accessor_at(address));
+    return entry ? int_at(entry, 12) : -1;
+}
+
+int tu75_villager_profession(const void *villager)
+{
+    return synched_int(villager, ProfessionAccessor);
+}
+
+int tu75_villager_career(const void *villager)
+{
+    return synched_int(villager, CareerAccessor);
+}
+
+int tu75_career_levels(int profession, int career)
+{
+    enum { CareerVectorStride = 16, TierVectorStride = 8 };
+    const uint32_t *table = *(const uint32_t *const *)(uintptr_t)TradesByProfession;
+    if (!table || (unsigned)profession >= ProfessionCount || career < 1) return 0;
+    const uint32_t *group = table + profession * (CareerVectorStride / sizeof(*table));
+    if (!group[0] || group[1] < group[0] || (group[1] - group[0]) / CareerVectorStride < (unsigned)career) return 0;
+    const uint32_t *tiers = (const uint32_t *)(uintptr_t)(group[0] + (career - 1) * CareerVectorStride);
+    return tiers[1] >= tiers[0] ? (int)((tiers[1] - tiers[0]) / TierVectorStride) : 0;
+}
+
+bool tu75_set_career(void *villager, int raw_profession, int career)
+{
+    void *data = pointer_at(villager, EntityData);
+    const int *profession_field = accessor_at(ProfessionAccessor);
+    const int *career_field = accessor_at(CareerAccessor);
+    if (!synched_entry(data, profession_field) || !synched_entry(data, career_field)) return false;
+
+    const SetEntityInt set = (SetEntityInt)(uintptr_t)SetSynchedInt;
+    set(data, profession_field, raw_profession, true);
+    set(data, career_field, career, true);
+    write_int(villager, CareerLevel, 0);
+    return true;
+}
+
+void tu75_destroy_offers(MerchantOffers *offers)
+{
+    if (!offers) return;
+    ((void (*)(MerchantOffers *))(uintptr_t)DestroyOffers)(offers);
+    ((void (*)(void *))(uintptr_t)GameFree)(offers);
+}
+
+void tu75_replace_offers(void *villager, MerchantOffers *replacement)
+{
+    MerchantOffers **field = (MerchantOffers **)((uint8_t *)villager + Offers);
+    MerchantOffers *previous = *field;
+    *field = replacement;
+    tu75_destroy_offers(previous);
+}

@@ -1,0 +1,5 @@
+# TU75 villager editor preset
+# Librarian with one offer of three bread for one emerald.
+profession 1 1
+# First cost       Second cost   Result     Maximum uses
+trade 388 1 0      0 0 0         297 3 0   16
