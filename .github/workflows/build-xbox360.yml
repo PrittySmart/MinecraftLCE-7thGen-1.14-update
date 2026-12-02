@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - 'xsdk/v*'
     paths:
       - '.github/workflows/build-xbox360.yml'
       - 'xsdk-port/**'
@@ -42,7 +43,7 @@ on:
       - 'Minecraft.World/Villager114/TradeProgressSave.cpp'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-port:
@@ -56,7 +57,7 @@ jobs:
       - name: Checkout only ported Minecraft source
         uses: actions/checkout@v7
         with:
-          fetch-depth: 1
+          fetch-depth: 3
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -115,12 +116,14 @@ jobs:
 
       - name: Configure real Minecraft port
         run: |
+          build_type=RelWithDebInfo
+          if [[ "$GITHUB_REF" == refs/heads/xsdk/v* ]]; then build_type=Release; fi
           cmake -S "$GITHUB_WORKSPACE/xsdk-port" \
                 -B "$GITHUB_WORKSPACE/build-xsdk-port" \
                 -G Ninja \
                 -DCMAKE_TOOLCHAIN_FILE="$HOME/xsdk/cmake/xsdk.cmake" \
                 -DXSDK_TOOLCHAIN="$HOME/xsdk-gcc" \
-                -DCMAKE_BUILD_TYPE=RelWithDebInfo
+                -DCMAKE_BUILD_TYPE="$build_type"
 
       - name: Build real Minecraft port
         run: |
@@ -158,9 +161,50 @@ jobs:
           PY
 
       - name: Upload port XEX
+        if: ${{ !startsWith(github.ref, 'refs/heads/xsdk/v') }}
         uses: actions/upload-artifact@v7
         with:
           name: Minecraft-LCE-Xbox360-Port
           path: dist/
           if-no-files-found: error
           retention-days: 30
+
+      - name: Attach build to its draft release
+        if: ${{ startsWith(github.ref, 'refs/heads/xsdk/v') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="xsdk-${GITHUB_REF_NAME#xsdk/}"
+          version="${tag#xsdk-}"
+          version="${version%%-*}"
+          release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish,assets)
+          jq -e '.isDraft' <<< "$release"
+          target=$(jq -r '.targetCommitish' <<< "$release")
+          git merge-base --is-ancestor "$target" HEAD
+          git diff --quiet "$target" HEAD -- . ':!.github/workflows/build-xbox360.yml'
+
+          archive="Minecraft-LCE-xsdk-${GITHUB_REF_NAME#xsdk/}.zip"
+          patch="TU18-villagers-xsdk-$version-source.patch"
+          git diff --binary --full-index "$target^" "$target" > "$patch"
+
+          mkdir -p dist/licenses
+          cp "$HOME/xsdk/LICENSE" dist/licenses/xsdk-LICENSE.txt
+          cp "$HOME/xsdk/THIRD_PARTY_NOTICES.md" dist/licenses/xsdk-THIRD_PARTY_NOTICES.md
+          newlib=newlib-4.6.0.20260123
+          mkdir -p "$RUNNER_TEMP/xsdk-release-licenses"
+          tarball="$RUNNER_TEMP/xsdk-release-licenses/$newlib.tar.gz"
+          curl -fsSL --retry 3 "https://sourceware.org/pub/newlib/$newlib.tar.gz" -o "$tarball"
+          printf '6ff27e3bf022666f43f7802255be680eeff722ac181b1725d21e2e8318604ee3  %s\n' "$tarball" | sha256sum -c
+          tar -xOzf "$tarball" "$newlib/COPYING.NEWLIB" > dist/licenses/COPYING.NEWLIB
+          (
+            cd dist
+            sha256sum default.xex > SHA256SUMS
+            zip -q -r "../$archive" default.xex README.txt SHA256SUMS licenses
+          )
+          for asset in "$archive" "$patch"; do
+            if jq -e --arg name "$asset" '.assets[] | select(.name == $name and .state == "uploaded")' <<< "$release" > /dev/null; then
+              continue
+            fi
+            gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY"
+          done
