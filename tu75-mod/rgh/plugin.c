@@ -174,6 +174,9 @@ void plugin_main(HANDLE module)
         } else if (title && !handled) {
             handled = on_minecraft_launch(title);
         }
+#ifdef TU75_EDITOR_PLUGIN
+        tu75_poll_editor(title);
+#endif
         KeDelayExecutionThread(0, 0, &interval);
     }
 }

@@ -2,15 +2,18 @@
 
 This separate XBGuard module edits a selected villager's profession and trade offers in the original XBLA game with TU75 active. It works alongside the TU75 workstation module and uses the standard TU75 villager save fields.
 
-The v0.4.1 editor loads at `0x91550000`, below `ximecore.xex` on kernel 17559. Reboot before replacing the previous editor XEX.
+The editor loads at `0x91550000`, below `ximecore.xex` on kernel 17559. Reboot before replacing the previous editor XEX.
 
 1. Extract the editor ZIP and load `tu75_villager_editor.xex` through XBGuard's Module Explorer.
-2. Copy `TU75VillagerEditor.example.txt` to `Hdd1:\TU75VillagerEditor.txt`. Edit that text file to set the profession and offers you want.
-3. In your offline world, hold a **golden hoe** and use it on an adult villager. Then switch to an empty hand and interact again to view the trade list. Use the game's normal save command to keep the changes.
+2. In your offline world, hold a **golden hoe** and press **LT** on an adult villager. The editor opens through the Xbox Guide dialogs. Use **Previous**, **Next**, and **Edit** to manage the profession and trade rows.
+3. Select the **Add** row, shown as **Mob Spawner x1 → Mob Spawner x1**, and choose **Edit** to enter the new trade. The spawner row is a placeholder inside the editor. Type `-` on an existing row to remove it.
+4. Choose **Finish** and **Save draft**, then press **LT** with the golden hoe on the same villager to apply it. Interact with an empty hand to view the offers. Save your world to keep the edits.
 
-The module rereads the preset on each interaction with the hoe. Keep the file only while you want the editor active. The edit applies to the targeted villager and replaces their full offer list when the preset includes trade rows. Close any open trade with that villager before applying an edit. Keep the module loaded during play and reboot to remove or replace it.
+The keyboard accepts numeric TU75 item IDs, counts, and data values. Each row can contain up to two costs and one result. The selected villager's original item data and stock are retained for rows you leave alone. The list supports up to 12 offers. Close any open trade before using the editor. Reboot to remove or replace the module.
 
 ## Preset format
+
+To use a preset, copy `TU75VillagerEditor.example.txt` to `Hdd1:\TU75VillagerEditor.txt`, edit it, and select **Use preset** under **Finish**. Apply it with the golden hoe on the selected villager. A preset containing trade rows replaces the full offer list.
 
 Write one command per line. Lines beginning with `#` are comments. The example makes a librarian sell three bread for one emerald.
 

@@ -1,12 +1,18 @@
 #include "editor.h"
 #include "editor_config.h"
+#include "editor_ui.h"
 #include "native.h"
+
+#include <stdatomic.h>
 
 enum {
     InteractSlot = VillagerVtable + 0x6B4,
     StockInteract = 0x8260FF20,
     ItemById = 0x823BFAE0,
+    ItemId = 0x823BFAB0,
     ItemStackItem = 0x823BA200,
+    ItemStackCount = 0x08,
+    ItemStackData = 0x1C,
     MakeStack = 0x823D2D90,
     DestroyStack = 0x823C8AE8,
     TakeStack = 0x82229340,
@@ -18,6 +24,9 @@ enum {
     GoldenHoe = 294,
     StackBytes = 68,
     RecipeBytes = 36,
+    OfferRewardsXp = 0x20,
+    EntityUuidString = 0x258,
+    UuidChars = 36,
     ConfigBytes = 2048,
 };
 
@@ -26,6 +35,22 @@ typedef void (*GetItemInHand)(GameSharedPtr *out, void *player, const void *hand
 typedef void *(*GetItem)(int id);
 typedef void *(*Allocate)(size_t length);
 typedef void (*Destroy)(void *object);
+
+typedef struct {
+    HANDLE title;
+    const void *level;
+    uint16_t uuid[UuidChars];
+    int profession;
+    int career;
+    const MerchantOffers *offers;
+    size_t offer_count;
+    const void *recipes[Tu75EditorMaxTrades];
+    EditorDraft draft;
+} EditorSession;
+
+enum { Idle, Capturing, Ready, Editing, Pending, Applying };
+static _Atomic int editor_state;
+static EditorSession session;
 
 static bool load_config(EditorConfig *config)
 {
@@ -100,22 +125,37 @@ static void *build_recipe(const EditorTrade *trade)
     return NULL;
 }
 
-static MerchantOffers *build_offers(const EditorConfig *config)
+static void *copy_recipe(const void *source)
+{
+    void *recipe = ((Allocate)(uintptr_t)GameAllocate)(RecipeBytes);
+    if (!recipe) return NULL;
+    const GameSharedPtr *original = source;
+    GameSharedPtr stacks[3] = {0};
+    for (size_t i = 0; i < 3; ++i) tu75_retain_shared(&stacks[i], &original[i]);
+    ((void (*)(void *, GameSharedPtr *, GameSharedPtr *, GameSharedPtr *, int, int))(uintptr_t)MakeRecipe)(
+        recipe, &stacks[0], &stacks[1], &stacks[2], int_at(source, OfferUses), int_at(source, OfferMaxUses));
+    ((uint8_t *)recipe)[OfferRewardsXp] = ((const uint8_t *)source)[OfferRewardsXp];
+    return recipe;
+}
+
+static MerchantOffers *build_offers(const EditorConfig *config, const EditorSession *source)
 {
     const Allocate allocate = (Allocate)(uintptr_t)GameAllocate;
     MerchantOffers *offers = allocate(sizeof(*offers));
     if (!offers) return NULL;
-    offers->first = allocate(config->trade_count * sizeof(*offers->first));
+    offers->first = config->trade_count ? allocate(config->trade_count * sizeof(*offers->first)) : NULL;
     offers->last = offers->first;
     offers->capacity = offers->first;
     offers->reserved = 0;
+    if (!config->trade_count) return offers;
     if (!offers->first) {
         tu75_destroy_offers(offers);
         return NULL;
     }
     offers->capacity += config->trade_count;
     for (size_t i = 0; i < config->trade_count; ++i) {
-        void *recipe = build_recipe(&config->trades[i]);
+        int original = source ? source->draft.original_rows[i] : -1;
+        void *recipe = original >= 0 ? copy_recipe(source->recipes[original]) : build_recipe(&config->trades[i]);
         if (!recipe) {
             tu75_destroy_offers(offers);
             return NULL;
@@ -149,7 +189,7 @@ static bool apply_edit(void *villager, const EditorConfig *config)
     if (career < 1) career = 1;
     const int levels = tu75_career_levels(profession, career);
     if (!levels) return false;
-    MerchantOffers *offers = build_offers(config);
+    MerchantOffers *offers = build_offers(config, NULL);
     if (!offers) return false;
     if (!tu75_set_career(villager, raw, career)) {
         tu75_destroy_offers(offers);
@@ -170,18 +210,146 @@ static bool holds_editor_tool(void *player, const void *hand)
     return item && item == ((GetItem)(uintptr_t)ItemById)(GoldenHoe);
 }
 
+static const uint16_t *entity_uuid(const void *villager)
+{
+    // ServerLevel indexes entities by this stock wide-string UUID.
+    const void *name = (const uint8_t *)villager + EntityUuidString;
+    return int_at(name, 16) == UuidChars && int_at(name, 20) >= (int)UuidChars ? pointer_at(name, 0) : NULL;
+}
+
+static size_t count_offers(const MerchantOffers *offers)
+{
+    return offers && offers->first ? (size_t)(offers->last - offers->first) : 0;
+}
+
+static EditorStack describe_stack(const GameSharedPtr *stack)
+{
+    if (!stack->object) return (EditorStack){0, 0, 0};
+    const void *item = ((void *(*)(void *))(uintptr_t)ItemStackItem)(stack->object);
+    const int id = ((int (*)(const void *))(uintptr_t)ItemId)(item);
+    if (id <= 0) return (EditorStack){0, 0, 0};
+    return (EditorStack){id, int_at(stack->object, ItemStackCount), int_at(stack->object, ItemStackData)};
+}
+
+static bool capture_session(void *villager)
+{
+    const uint16_t *uuid = entity_uuid(villager);
+    const int profession = tu75_villager_profession(villager);
+    const int career = tu75_villager_career(villager);
+    const MerchantOffers *offers = pointer_at(villager, Offers);
+    const size_t count = count_offers(offers);
+    if (!uuid || profession < 0 || career < 0 || count > Tu75EditorMaxTrades) return false;
+
+    session.title = *XexExecutableModuleHandle;
+    session.level = pointer_at(villager, EntityLevel);
+    for (size_t i = 0; i < UuidChars; ++i) session.uuid[i] = uuid[i];
+    session.profession = profession;
+    session.career = career;
+    session.offers = offers;
+    session.offer_count = count;
+    session.draft.changed = false;
+    session.draft.offers_changed = false;
+    session.draft.use_preset = false;
+    EditorConfig *config = &session.draft.config;
+    config->profession = profession % ProfessionCount;
+    config->career = config->profession == Nitwit ? 0 : career;
+    config->trade_count = count;
+    for (size_t i = 0; i < count; ++i) {
+        const GameSharedPtr *recipe = offers->first[i];
+        if (!recipe) return false;
+        session.recipes[i] = recipe;
+        session.draft.original_rows[i] = (int)i;
+        config->trades[i].buy = describe_stack(&recipe[0]);
+        config->trades[i].extra = describe_stack(&recipe[1]);
+        config->trades[i].sell = describe_stack(&recipe[2]);
+        config->trades[i].uses = int_at(recipe, OfferMaxUses);
+    }
+    return true;
+}
+
+static bool same_villager(const void *villager)
+{
+    if (session.title != *XexExecutableModuleHandle || session.level != pointer_at(villager, EntityLevel)) return false;
+    const uint16_t *uuid = entity_uuid(villager);
+    if (!uuid) return false;
+    for (size_t i = 0; i < UuidChars; ++i) {
+        if (uuid[i] != session.uuid[i]) return false;
+    }
+    return true;
+}
+
+static bool apply_draft(void *villager)
+{
+    if (session.draft.use_preset) {
+        EditorConfig config;
+        return load_config(&config) && apply_edit(villager, &config);
+    }
+
+    const MerchantOffers *offers = pointer_at(villager, Offers);
+    if (offers != session.offers || count_offers(offers) != session.offer_count ||
+        tu75_villager_profession(villager) != session.profession || tu75_villager_career(villager) != session.career) return false;
+    for (size_t i = 0; i < session.offer_count; ++i) {
+        if (offers->first[i] != session.recipes[i]) return false;
+    }
+
+    const EditorConfig *config = &session.draft.config;
+    const int raw = session.profession - session.profession % ProfessionCount + config->profession;
+    const int career = config->career == 0 && config->trade_count ? 1 : config->career;
+    if (config->profession != Nitwit && !tu75_career_levels(config->profession, career ? career : 1)) return false;
+
+    if (!session.draft.offers_changed && !config->trade_count && career == 0) return apply_edit(villager, config);
+    MerchantOffers *replacement = NULL;
+    if (session.draft.offers_changed && config->profession != Nitwit) {
+        replacement = build_offers(config, &session);
+        if (!replacement) return false;
+    }
+    if (!tu75_set_career(villager, raw, career)) {
+        tu75_destroy_offers(replacement);
+        return false;
+    }
+    if (session.draft.offers_changed) tu75_replace_offers(villager, replacement);
+    if (config->profession != Nitwit) write_int(villager, CareerLevel, EditedCareerLevel);
+    return true;
+}
+
+void tu75_poll_editor(HANDLE title)
+{
+    static HANDLE pending_title;
+    int phase = Ready;
+    if (atomic_compare_exchange_strong(&editor_state, &phase, Editing)) {
+        bool pending = title && title == session.title && tu75_show_editor(title, &session.draft);
+        pending_title = pending ? title : 0;
+        atomic_store(&editor_state, pending ? Pending : Idle);
+    } else if (phase == Pending && title != pending_title) {
+        atomic_compare_exchange_strong(&editor_state, &phase, Idle);
+    }
+}
+
+static void use_editor(void *villager)
+{
+    int phase = Idle;
+    if (atomic_compare_exchange_strong(&editor_state, &phase, Capturing)) {
+        bool captured = capture_session(villager);
+        if (!captured) tu75_report("Couldn't open the editor for this villager.");
+        atomic_store(&editor_state, captured ? Ready : Idle);
+    } else if (phase == Pending && atomic_compare_exchange_strong(&editor_state, &phase, Applying)) {
+        if (same_villager(villager)) {
+            tu75_report(apply_draft(villager) ? "Applied villager edit." : "Couldn't apply the villager edit. Check the preset or reopen the editor.");
+            atomic_store(&editor_state, Idle);
+        } else {
+            // Starting work on another villager replaces the previous draft.
+            atomic_store(&editor_state, capture_session(villager) ? Ready : Idle);
+        }
+    }
+}
+
 static bool editor_interact(void *villager, GameSharedPtr *player, const void *hand)
 {
-    EditorConfig config;
     if (tu75_server_villager(villager) && player->object && !pointer_at(villager, TradingPlayer) &&
-        !((bool (*)(void *))(uintptr_t)IsBaby)(villager) && holds_editor_tool(player->object, hand) &&
-        load_config(&config)) {
-        if (apply_edit(villager, &config)) {
-            tu75_release_shared(*player);
-            tu75_report("Applied villager edit. Use an empty hand to inspect the offers.");
-            return true;
-        }
-        tu75_report("The villager edit could not be applied. Check the career and registered item IDs.");
+        !((bool (*)(void *))(uintptr_t)IsBaby)(villager) && holds_editor_tool(player->object, hand)) {
+        use_editor(villager);
+        tu75_release_shared(*player);
+        return true;
     }
     return ((Interact)(uintptr_t)StockInteract)(villager, player, hand);
 }
@@ -191,11 +359,14 @@ bool tu75_install_editor(HANDLE title)
     static const uint32_t slot[] = {StockInteract};
     static const uint32_t interact[] = {0x7D8802A6, 0x4857E751, 0x9421FF10, 0x7C9D2378};
     static const uint32_t item_lookup[] = {0x3D6082C7, 0x7C641B78, 0x396BBDA8, 0x386B004C};
+    static const uint32_t item_id[] = {0x7C641B78, 0x2B030000, 0x409A0008, 0x4E800020};
+    static const uint32_t uuid_read[] = {0x38840258, 0x7C7F1B78, 0x4BEDB90D};
     static const uint32_t recipe[] = {0x7D8802A6, 0x4871ED81, 0x9421FF50, 0x7C7E1B78};
     static const uint32_t destroy_offers[] = {0x7D8802A6, 0x4871EAF9, 0x9421FF90, 0x83C30000};
     static const uint32_t sync[] = {0x7D8802A6, 0x4896A1DD, 0x9421FF80, 0x81640000};
     if (!tu75_matches(InteractSlot, slot, 1) || !tu75_matches(StockInteract, interact, 4) ||
         !tu75_matches(ItemById, item_lookup, 4) || !tu75_matches(MakeRecipe, recipe, 4) ||
+        !tu75_matches(ItemId, item_id, 4) || !tu75_matches(0x8234CA64, uuid_read, 3) ||
         !tu75_matches(DestroyOffers, destroy_offers, 4) || !tu75_matches(SetSynchedInt, sync, 4) ||
         *XexExecutableModuleHandle != title) return false;
 
