@@ -7,7 +7,12 @@ class SharedConstants
 	public:
 		static void staticCtor();
 		static const wstring VERSION_STRING;
+#ifdef ENABLE_VILLAGE_PILLAGE
+		// Revise this when an enabled build changes the IDs or packets sent to peers.
+		static const int NETWORK_PROTOCOL_VERSION = 0x4c140001;
+#else
 		static const int NETWORK_PROTOCOL_VERSION = 39;
+#endif
 		
 		// NOT texture resolution. How many sub-blocks each block face is made up of.
 		// 4J Added for texture packs

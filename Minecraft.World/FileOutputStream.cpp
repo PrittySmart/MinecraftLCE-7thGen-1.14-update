@@ -1,7 +1,46 @@
 #include "stdafx.h"
+#ifdef XSDK_PORT
+#include <cerrno>
+#include "ArrayWithLength.h"
+#endif
 #include "File.h"
 #include "FileOutputStream.h"
 
+#ifdef XSDK_PORT
+FileOutputStream::FileOutputStream(const File &file) : m_file(file, XsdkCompat::FileMode::Write) {}
+
+FileOutputStream::~FileOutputStream() = default;
+
+void FileOutputStream::write(unsigned int b)
+{
+	const auto value = static_cast<::byte>(b);
+	m_file.write(&value, 1);
+}
+
+void FileOutputStream::write(byteArray b)
+{
+	write(b, 0, b.length);
+}
+
+void FileOutputStream::write(byteArray b, unsigned int offset, unsigned int length)
+{
+	if (offset > b.length || length > b.length - offset || (length != 0 && b.data == nullptr)) {
+		m_file.setError(EINVAL);
+		return;
+	}
+	if (length != 0) m_file.write(b.data + offset, length);
+}
+
+void FileOutputStream::flush()
+{
+	m_file.flush();
+}
+
+void FileOutputStream::close()
+{
+	m_file.close();
+}
+#else
 //Creates a file output stream to write to the file represented by the specified File object. A new FileDescriptor object is
 //created to represent this file connection.
 //First, if there is a security manager, its checkWrite method is called with the path represented by the file argument as its argument.
@@ -151,3 +190,4 @@ void FileOutputStream::close()
 	// Stop the dtor from trying to close it again
 	m_fileHandle = INVALID_HANDLE_VALUE;
 }
+#endif // XSDK_PORT

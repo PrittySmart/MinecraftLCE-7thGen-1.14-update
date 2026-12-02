@@ -1,4 +1,7 @@
 #pragma once
+#ifdef XSDK_PORT
+#include "NbtReadLimits.h"
+#endif
 
 class DataInput
 {
@@ -19,4 +22,24 @@ public:
 	virtual wstring readUTF() = 0;
 	virtual PlayerUID readPlayerUID() = 0; // 4J Added
 	virtual int skipBytes(int n) = 0;
+
+#ifdef XSDK_PORT
+	NbtReadLimits *nbtLimits() const { return readLimits; }
+
+	class NbtScope
+	{
+	public:
+		explicit NbtScope(DataInput &input) : input(input), previous(input.readLimits) { input.readLimits = &limits; }
+		~NbtScope() { input.readLimits = previous; }
+		NbtScope(const NbtScope &) = delete;
+		NbtScope &operator=(const NbtScope &) = delete;
+	private:
+		DataInput &input;
+		NbtReadLimits *previous;
+		NbtReadLimits limits;
+	};
+
+private:
+	NbtReadLimits *readLimits = NULL;
+#endif
 };

@@ -8,6 +8,10 @@ class DataInputStream : public InputStream, public DataInput
 {
 private:
 	InputStream *stream;
+#ifdef XSDK_PORT
+	bool readExact(byteArray buffer);
+	__uint64 readUnsigned(unsigned int length);
+#endif
 
 public:
 	DataInputStream(InputStream *in);

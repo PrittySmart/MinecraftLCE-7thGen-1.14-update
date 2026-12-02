@@ -7,6 +7,9 @@
 #include "net.minecraft.world.level.h"
 #include "net.minecraft.world.phys.h"
 #include "MakeLoveGoal.h"
+#ifdef ENABLE_VILLAGE_PILLAGE
+#include "Villager114/VillagerRoutineGoal.h"
+#endif
 
 MakeLoveGoal::MakeLoveGoal(Villager *villager)
 {
@@ -21,7 +24,9 @@ MakeLoveGoal::MakeLoveGoal(Villager *villager)
 
 bool MakeLoveGoal::canUse()
 {
-
+#ifdef ENABLE_VILLAGE_PILLAGE
+	if (VillagerRoutineGoal::isSleepTime(level)) return false;
+#endif
 	if (villager->getAge() != 0) return false;
 	if (villager->getRandom()->nextInt(500) != 0) return false;
 
@@ -34,6 +39,10 @@ bool MakeLoveGoal::canUse()
 
 	partner = weak_ptr<Villager>(dynamic_pointer_cast<Villager>(mate));
 	if (partner.lock()->getAge() != 0) return false;
+#ifdef ENABLE_VILLAGE_PILLAGE
+	shared_ptr<Villager> other = partner.lock();
+	if (!village.lock()->isInside(Mth::floor(other->x), Mth::floor(other->y), Mth::floor(other->z))) return false;
+#endif
 
 	return true;
 }
@@ -53,6 +62,9 @@ void MakeLoveGoal::stop()
 
 bool MakeLoveGoal::canContinueToUse()
 {
+#ifdef ENABLE_VILLAGE_PILLAGE
+	if (VillagerRoutineGoal::isSleepTime(level)) return false;
+#endif
 	return partner.lock() != NULL && loveMakingTime >= 0 && villageNeedsMoreVillagers() && villager->getAge() == 0;
 }
 
@@ -78,10 +90,14 @@ bool MakeLoveGoal::villageNeedsMoreVillagers()
 	shared_ptr<Village> _village = village.lock();
 	if( _village == NULL ) return false;
 
+#ifdef ENABLE_VILLAGE_PILLAGE
+	return _village->hasBreedingCapacity();
+#else
 	int idealSize = (int) ((float) _village->getDoorCount() * 0.35);
 	// System.out.println("idealSize: " + idealSize + " pop: " +
 	// village.getPopulationSize());
 	return _village->getPopulationSize() < idealSize;
+#endif
 }
 
 void MakeLoveGoal::breed()
@@ -95,9 +111,13 @@ void MakeLoveGoal::breed()
 	{
 		shared_ptr<Villager> child = shared_ptr<Villager>( new Villager(level) );
 		child->setAge(-20 * 60 * 20);
-		child->setProfession(villager->getRandom()->nextInt(Villager::PROFESSION_MAX));
 		child->moveTo(villager->x, villager->y, villager->z, 0, 0);
+#ifdef ENABLE_VILLAGE_PILLAGE
+		shared_ptr<Village> currentVillage = village.lock();
+		if (currentVillage == NULL || !currentVillage->claimBirthBed(child) || !level->addEntity(child)) return;
+#else
 		level->addEntity(child);
+#endif
 		level->broadcastEntityEvent(child, EntityEvent::LOVE_HEARTS);
 	}
 }

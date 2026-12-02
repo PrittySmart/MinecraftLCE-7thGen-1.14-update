@@ -2,11 +2,27 @@
 #ifdef __PS3__
 #include <sys/sys_time.h>
 #endif
+#ifdef XSDK_PORT
+#include <time.h>
+#endif
 #include "System.h"
+
+#ifdef XSDK_PORT
+namespace {
+constexpr __int64 WindowsEpochOffsetMs = 11644473600000LL;
+
+timespec readClock(clockid_t clock)
+{
+	timespec now = {};
+	if (clock_gettime(clock, &now) != 0) abort();
+	return now;
+}
+}
+#endif
 
 template <class T> void System::arraycopy(arrayWithLength<T> src, unsigned int srcPos, arrayWithLength<T> *dst, unsigned int dstPos, unsigned int length)
 {
-	assert( srcPos >=0 && srcPos <= src.length);
+	assert( srcPos <= src.length );
 	assert( srcPos + length <= src.length );
 	assert( dstPos + length <= dst->length );
 
@@ -16,9 +32,9 @@ template <class T> void System::arraycopy(arrayWithLength<T> src, unsigned int s
 ArrayCopyFunctionDefinition(Node *)
 ArrayCopyFunctionDefinition(Biome *)
 
-void System::arraycopy(arrayWithLength<BYTE> src, unsigned int srcPos, arrayWithLength<BYTE> *dst, unsigned int dstPos, unsigned int length)
+void System::arraycopy(byteArray src, unsigned int srcPos, byteArray *dst, unsigned int dstPos, unsigned int length)
 {
-	assert( srcPos >=0 && srcPos <= src.length);
+	assert( srcPos <= src.length );
 	assert( srcPos + length <= src.length );
 	assert( dstPos + length <= dst->length );
 	
@@ -27,7 +43,7 @@ void System::arraycopy(arrayWithLength<BYTE> src, unsigned int srcPos, arrayWith
 
 void System::arraycopy(arrayWithLength<int> src, unsigned int srcPos, arrayWithLength<int> *dst, unsigned int dstPos, unsigned int length)
 {
-	assert( srcPos >=0 && srcPos <= src.length);
+	assert( srcPos <= src.length );
 	assert( srcPos + length <= src.length );
 	assert( dstPos + length <= dst->length );
 	
@@ -52,7 +68,12 @@ void System::arraycopy(arrayWithLength<int> src, unsigned int srcPos, arrayWithL
 //The current value of the system timer, in nanoseconds.
 __int64 System::nanoTime()
 {
+#ifdef XSDK_PORT
+	const timespec now = readClock(CLOCK_MONOTONIC);
+	return static_cast<__int64>(now.tv_sec) * 1000000000LL + now.tv_nsec;
+#else
 	return GetTickCount() * 1000000LL;
+#endif
 }
 
 //Returns the current time in milliseconds. Note that while the unit of time of the return value is a millisecond,
@@ -65,7 +86,11 @@ __int64 System::nanoTime()
 //the difference, measured in milliseconds, between the current time and midnight, January 1, 1970 UTC.
 __int64 System::currentTimeMillis()
 {
-#ifdef __PS3__
+#ifdef XSDK_PORT
+	// Match the Xbox 360 XDK clock's 1601 epoch, including in existing saves.
+	const timespec now = readClock(CLOCK_REALTIME);
+	return WindowsEpochOffsetMs + static_cast<__int64>(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
+#elif defined __PS3__
 //	sys_time_get_current_time() obtains the elapsed time since Epoch (1970/01/01 00:00:00 UTC). 
 //	The value is separated into two parts: sec stores the elapsed time in seconds, and nsec 
 //  stores the value that is smaller than a second in nanoseconds.

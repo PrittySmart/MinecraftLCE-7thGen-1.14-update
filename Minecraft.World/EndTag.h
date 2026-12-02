@@ -7,8 +7,8 @@ public:
 	EndTag() : Tag(L"") {}
 	EndTag(const wstring &name) : Tag(name) {}
 
-	void load(DataInput *dis) {};
-	void write(DataOutput *dos) {};
+	void load(DataInput *) {}
+	void write(DataOutput *) {}
 
 	byte getId() { return TAG_End; }
 	wstring toString() { return wstring( L"END" ); }

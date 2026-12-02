@@ -1,8 +1,47 @@
 #include "stdafx.h"
 
+#ifdef XSDK_PORT
+#include <cerrno>
+#include "ArrayWithLength.h"
+#endif
 #include "File.h"
 #include "FileInputStream.h"
 
+#ifdef XSDK_PORT
+FileInputStream::FileInputStream(const File &file) : m_file(file, XsdkCompat::FileMode::Read) {}
+
+FileInputStream::~FileInputStream() = default;
+
+int FileInputStream::read()
+{
+	::byte value;
+	return m_file.read(&value, 1) == 1 ? value : -1;
+}
+
+int FileInputStream::read(byteArray b)
+{
+	return read(b, 0, b.length);
+}
+
+int FileInputStream::read(byteArray b, unsigned int offset, unsigned int length)
+{
+	if (offset > b.length || length > b.length - offset || (length != 0 && b.data == nullptr)) {
+		m_file.setError(EINVAL);
+		return -1;
+	}
+	return length == 0 ? 0 : m_file.read(b.data + offset, length);
+}
+
+void FileInputStream::close()
+{
+	m_file.close();
+}
+
+__int64 FileInputStream::skip(__int64 n)
+{
+	return m_file.skip(n);
+}
+#else
 //Creates a FileInputStream by opening a connection to an actual file, the file named by the File object file in the file system.
 //A new FileDescriptor object is created to represent this file connection.
 //First, if there is a security manager, its checkRead method is called with the path represented by the file argument as its argument.
@@ -202,3 +241,4 @@ __int64 FileInputStream::skip(__int64 n)
 	return 0;
 #endif
 }
+#endif // XSDK_PORT

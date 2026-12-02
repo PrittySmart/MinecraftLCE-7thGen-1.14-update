@@ -20,7 +20,8 @@ TilePos::TilePos(Vec3 *p)
 
 int TilePos::hash_fnct(const TilePos &k)
 {
-	return k.x * 8976890 + k.y * 981131 + k.z;
+	return static_cast<int>(static_cast<unsigned int>(k.x) * 8976890u +
+		static_cast<unsigned int>(k.y) * 981131u + static_cast<unsigned int>(k.z));
 }
 
 bool TilePos::eq_test(const TilePos &x, const TilePos &y)

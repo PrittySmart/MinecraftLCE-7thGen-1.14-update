@@ -10,6 +10,29 @@ DataInputStream::DataInputStream(InputStream *in) : stream( in )
 {
 }
 
+#ifdef XSDK_PORT
+bool DataInputStream::readExact(byteArray buffer)
+{
+	unsigned int offset = 0;
+	while (offset < buffer.length)
+	{
+		const int count = stream->read(buffer, offset, buffer.length - offset);
+		if (count <= 0) return false;
+		offset += count;
+	}
+	return true;
+}
+
+__uint64 DataInputStream::readUnsigned(unsigned int length)
+{
+	byte bytes[8];
+	if (!readExact(byteArray(bytes, length))) throw DataFormatError();
+	__uint64 value = 0;
+	for (unsigned int i = 0; i < length; ++i) value = (value << 8) | bytes[i];
+	return value;
+}
+#endif
+
 //Reads the next byte of data from this input stream. The value byte is returned as an int in the range 0 to 255.
 //If no byte is available because the end of the stream has been reached, the value -1 is returned.
 //This method blocks until input data is available, the end of the stream is detected, or an exception is thrown.
@@ -83,7 +106,11 @@ void DataInputStream::close()
 //the boolean value read.
 bool DataInputStream::readBoolean()
 {
+#ifdef XSDK_PORT
+	return readUnsignedByte() != 0;
+#else
 	return stream->read() != 0;
+#endif
 }
 
 //Reads and returns one input byte. The byte is treated as a signed value in the range -128 through 127, inclusive.
@@ -92,12 +119,22 @@ bool DataInputStream::readBoolean()
 //the 8-bit value read.
 byte DataInputStream::readByte()
 {
+#ifdef XSDK_PORT
+	return readUnsignedByte();
+#else
 	return (byte) stream->read();
+#endif
 }
 
 unsigned char DataInputStream::readUnsignedByte()
 {
+#ifdef XSDK_PORT
+	const int value = stream->read();
+	if (value < 0) throw DataFormatError();
+	return static_cast<unsigned char>(value);
+#else
 	return (unsigned char) stream->read();
+#endif
 }
 
 //Reads two input bytes and returns a char value. Let a be the first byte read and b be the second byte. The value returned is:
@@ -108,9 +145,13 @@ unsigned char DataInputStream::readUnsignedByte()
 //the char value read.
 wchar_t DataInputStream::readChar()
 {
+#ifdef XSDK_PORT
+	return static_cast<wchar_t>(readUnsigned(2));
+#else
 	int a = stream->read();
 	int b = stream->read();
 	return (wchar_t)((a << 8) | (b & 0xff)); 
+#endif
 }
 
 //Reads some bytes from an input stream and stores them into the buffer array b. The number of bytes read is equal to the length of b.
@@ -127,6 +168,9 @@ wchar_t DataInputStream::readChar()
 //b - the buffer into which the data is read.
 bool DataInputStream::readFully(byteArray b)
 {
+#ifdef XSDK_PORT
+	return readExact(b);
+#else
 	// TODO 4J Stu - I am not entirely sure if this matches the implementation of the Java library
 	// TODO 4J Stu - Need to handle exceptions here is we throw them in other InputStreams
 	for(unsigned int i = 0; i < b.length ;i++)
@@ -142,6 +186,7 @@ bool DataInputStream::readFully(byteArray b)
 		}
 	}
 	return true;
+#endif
 }
 
 bool DataInputStream::readFully(charArray b)
@@ -197,6 +242,9 @@ float DataInputStream::readFloat()
 //the int value read.
 int DataInputStream::readInt()
 {
+#ifdef XSDK_PORT
+	return static_cast<int>(readUnsigned(4));
+#else
 	int a = stream->read();
 	int b = stream->read();
 	int c = stream->read();
@@ -204,6 +252,7 @@ int DataInputStream::readInt()
 	int bits = (((a & 0xff) << 24) | ((b & 0xff) << 16) |
 		((c & 0xff) << 8) | (d & 0xff));
 	return bits;
+#endif
 }
 
 //Reads eight input bytes and returns a long value. Let a-h be the first through eighth bytes read. The value returned is:
@@ -223,6 +272,9 @@ int DataInputStream::readInt()
 //the long value read.
 __int64 DataInputStream::readLong()
 {
+#ifdef XSDK_PORT
+	return static_cast<__int64>(readUnsigned(8));
+#else
 	__int64 a = stream->read();
 	__int64 b = stream->read();
 	__int64 c = stream->read();
@@ -242,6 +294,7 @@ __int64 DataInputStream::readLong()
 		((h & 0xff)));
 
 	return bits;
+#endif
 }
 
 //Reads two input bytes and returns a short value. Let a be the first byte read and b be the second byte. The value returned is:
@@ -252,9 +305,13 @@ __int64 DataInputStream::readLong()
 //the 16-bit value read.
 short DataInputStream::readShort()
 {
+#ifdef XSDK_PORT
+	return static_cast<short>(readUnsigned(2));
+#else
 	int a = stream->read();
 	int b = stream->read();
 	return (short)((a << 8) | (b & 0xff));
+#endif
 }
 
 //Reads in a string that has been encoded using a modified UTF-8 format. The general contract of readUTF is that it reads a representation
@@ -291,6 +348,38 @@ short DataInputStream::readShort()
 //a Unicode string.
 wstring DataInputStream::readUTF()
 {
+#ifdef XSDK_PORT
+	const auto length = static_cast<unsigned int>(readUnsigned(2));
+	if (NbtReadLimits *limits = nbtLimits()) limits->consume(length * sizeof(wchar_t));
+	vector<byte> bytes(length);
+	if (!readExact(byteArray(bytes.data(), length))) throw DataFormatError();
+
+	wstring text;
+	text.reserve(length);
+	for (unsigned int offset = 0; offset < length;)
+	{
+		const byte first = bytes[offset++];
+		if (first < 0x80)
+		{
+			text.push_back(first);
+			continue;
+		}
+
+		const bool twoBytes = (first & 0xE0) == 0xC0;
+		if (!twoBytes && (first & 0xF0) != 0xE0) throw DataFormatError();
+		const unsigned int trailing = twoBytes ? 1 : 2;
+		if (length - offset < trailing) throw DataFormatError();
+		unsigned int unit = first & (twoBytes ? 0x1F : 0x0F);
+		for (unsigned int i = 0; i < trailing; ++i)
+		{
+			const byte next = bytes[offset++];
+			if ((next & 0xC0) != 0x80) throw DataFormatError();
+			unit = (unit << 6) | (next & 0x3F);
+		}
+		text.push_back(static_cast<wchar_t>(unit));
+	}
+	return text;
+#else
 	wstring outputString;
 	int a = stream->read();
 	int b = stream->read();
@@ -422,6 +511,7 @@ wstring DataInputStream::readUTF()
 	}
 	
 	return outputString;
+#endif
 }
 
 int DataInputStream::readUTFChar()

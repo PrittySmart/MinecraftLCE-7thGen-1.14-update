@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef XSDK_PORT
+#include "../Minecraft.World/stdafx.h"
+#else
+
 //#include <xtl.h>
 //#include <xboxmath.h>
 
@@ -350,3 +354,5 @@ typedef XUID GameSessionUID;
 #endif
 
 void MemSect(int sect);
+
+#endif // XSDK_PORT

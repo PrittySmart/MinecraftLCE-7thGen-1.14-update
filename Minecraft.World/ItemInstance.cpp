@@ -9,6 +9,7 @@
 #include "net.minecraft.world.item.h"
 #include "net.minecraft.world.item.enchantment.h"
 #include "Item.h"
+#include "ItemRegistry.h"
 #include "ItemInstance.h"
 
 
@@ -98,7 +99,7 @@ shared_ptr<ItemInstance> ItemInstance::remove(int count)
 
 Item *ItemInstance::getItem() const
 {
-    return Item::items[id];
+    return ItemRegistry::findByLegacyId(id);
 }
 
 Icon *ItemInstance::getIcon()

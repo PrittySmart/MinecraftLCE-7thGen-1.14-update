@@ -7,6 +7,7 @@
 #include "net.minecraft.world.level.tile.h"
 #include "net.minecraft.world.level.storage.h"
 #include "FlatLevelSource.h"
+#include "FlatChunk.h"
 
 
 //FlatLevelSource::villageFeature = new VillageFeature(1);
@@ -34,31 +35,7 @@ FlatLevelSource::~FlatLevelSource()
 
 void FlatLevelSource::prepareHeights(byteArray blocks) 
 {
-	int height = blocks.length / (16 * 16);
-
-	for (int xc = 0; xc < 16; xc++) 
-	{
-		for (int zc = 0; zc < 16; zc++) 
-		{
-			for (int yc = 0; yc < height; yc++) 
-			{
-				int block = 0;
-				if (yc == 0) 
-				{
-					block = Tile::unbreakable_Id;
-				} 
-				else if (yc <= 2) 
-				{
-					block = Tile::dirt_Id;
-				} 
-				else if (yc == 3) 
-				{
-					block = Tile::grass_Id;
-				}
-				blocks[xc << 11 | zc << 7 | yc] = (byte) block;
-			}
-		}
-	}
+	FlatChunk::fill(blocks, Tile::unbreakable_Id, Tile::dirt_Id, Tile::grass_Id);
 }
 
 LevelChunk *FlatLevelSource::create(int x, int z) 
@@ -71,7 +48,6 @@ LevelChunk *FlatLevelSource::getChunk(int xOffs, int zOffs)
 	// 4J - now allocating this with a physical alloc & bypassing general memory management so that it will get cleanly freed
 	int chunksSize = Level::genDepth * 16  * 16;
 	byte *tileData = (byte *)XPhysicalAlloc(chunksSize, MAXULONG_PTR, 4096, PAGE_READWRITE);
-	XMemSet128(tileData,0,chunksSize);
 	byteArray blocks = byteArray(tileData,chunksSize);
 //	byteArray blocks = byteArray(16 * level->depth * 16);
 	prepareHeights(blocks);

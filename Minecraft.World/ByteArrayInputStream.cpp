@@ -1,6 +1,6 @@
 #include "stdafx.h"
 
-#include "InputOutputStream.h"
+#include "ByteArrayInputStream.h"
 
 //Creates ByteArrayInputStream that uses buf as its buffer array. The initial value of pos is offset and
 //the initial value of count is the minimum of offset+length and buf.length. The buffer array is not copied.
@@ -10,9 +10,9 @@
 //offset - the offset in the buffer of the first byte to read.
 //length - the maximum number of bytes to read from the buffer.
 ByteArrayInputStream::ByteArrayInputStream(byteArray buf, unsigned int offset, unsigned int length)
-	: pos( offset ), count( min( offset+length, buf.length ) ), mark( offset )
+	: buf(buf), mark((std::min)(offset, buf.length)), pos(mark)
 {
-	this->buf = buf;
+	count = pos + (std::min)(length, buf.length - pos);
 }
 
 //Creates a ByteArrayInputStream so that it uses buf as its buffer array. The buffer array is not copied.
@@ -20,9 +20,8 @@ ByteArrayInputStream::ByteArrayInputStream(byteArray buf, unsigned int offset, u
 //Parameters:
 //buf - the input buffer.
 ByteArrayInputStream::ByteArrayInputStream(byteArray buf)
-	: pos( 0 ), count( buf.length ), mark( 0 )
+	: buf(buf), count(buf.length), mark(0), pos(0)
 {
-	this->buf = buf;
 }
 
 //Reads the next byte of data from this input stream. The value byte is returned as an int in the range 0 to 255.
@@ -74,12 +73,17 @@ int ByteArrayInputStream::read(byteArray b)
 //the total number of bytes read into the buffer, or -1 if there is no more data because the end of the stream has been reached.
 int ByteArrayInputStream::read(byteArray b, unsigned int offset, unsigned int length)
 {
-	if( pos == count )
+	if (length == 0) return 0;
+	if( pos >= count )
 		return -1;
 
-	int k = min( length, count-pos );
+	unsigned int k = (std::min)(length, count - pos);
+#ifdef XSDK_PORT
+	if (offset > b.length || k > b.length - offset || b.data == NULL) return -1;
+	memcpy(b.data + offset, buf.data + pos, k);
+#else
 	XMemCpy( &b[offset], &buf[pos], k );
-	//std::copy( buf->data+pos, buf->data+pos+k, b->data + offset ); // Or this instead?
+#endif
 
 	pos += k;
 
@@ -102,14 +106,10 @@ void ByteArrayInputStream::close()
 //the actual number of bytes skipped.
 __int64 ByteArrayInputStream::skip(__int64 n)
 {
-	int newPos = pos + n;
-
-	if(newPos > count) newPos = count;
-
-	int k = newPos - pos;
-	pos = newPos;
-
-	return k;
+	if (n <= 0) return 0;
+	const unsigned int skipped = static_cast<unsigned int>(std::min<__int64>(n, count - pos));
+	pos += skipped;
+	return skipped;
 }
 
 ByteArrayInputStream::~ByteArrayInputStream()

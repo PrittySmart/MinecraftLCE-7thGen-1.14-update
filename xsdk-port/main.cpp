@@ -1,104 +1,183 @@
-#include <stdint.h>
+#include "compat/Presenter.h"
+#include "play/GameFrame.h"
+#include "play/Sandbox.h"
+#include "world_probe.h"
 
-#include "xsdk/gpu.h"
 #include "xsdk/kernel.h"
 #include "xsdk/log.h"
-#include "xsdk/present.h"
-#include "xsdk/splash.h"
+#include "xsdk/thread.h"
+#include "xsdk/xam.h"
 
-#include "Facing.h"
-#include "Direction.h"
+#include <array>
+#include <cstdint>
+#include <exception>
+#include <memory>
+#include <time.h>
 
 namespace {
-constexpr uint32_t kSplashMs = 1200;
-constexpr uint32_t kBuffers = 2;
-constexpr uint32_t kSwapInterval = 1;
-constexpr uint32_t kBeginTimeoutMs = 5000;
+enum class Panel { Closed, Checks, Trade };
 
-// Green means the real Minecraft.World probe passed.
-// Red means one of the imported game-logic tables failed its sanity checks.
-constexpr uint32_t kPassColor = 0xFF285C34;
-constexpr uint32_t kFailColor = 0xFF702828;
-
-bool probe_world_code()
+std::int64_t milliseconds()
 {
-    bool ok = true;
-
-    ok = ok && Facing::OPPOSITE_FACING[Facing::NORTH] == Facing::SOUTH;
-    ok = ok && Facing::OPPOSITE_FACING[Facing::EAST] == Facing::WEST;
-    ok = ok && Facing::STEP_X[Facing::EAST] == 1;
-    ok = ok && Facing::STEP_Z[Facing::NORTH] == -1;
-
-    ok = ok && Direction::DIRECTION_FACING[Direction::NORTH] == Facing::NORTH;
-    ok = ok && Direction::DIRECTION_OPPOSITE[Direction::SOUTH] == Direction::NORTH;
-    ok = ok && Direction::DIRECTION_CLOCKWISE[Direction::NORTH] == Direction::EAST;
-
-    xsdk_log_write("minecraft360_port: Minecraft.World Facing/Direction probe: %s",
-                   ok ? "PASS" : "FAIL");
-    return ok;
+    timespec now = {};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return static_cast<std::int64_t>(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
 }
 
-void run(uint32_t width, uint32_t height, uint32_t clear_color)
+float stick(std::int16_t value)
 {
+    constexpr int deadZone = 7300;
+    if (value > deadZone) return static_cast<float>(value - deadZone) / (32767 - deadZone);
+    if (value < -deadZone) return static_cast<float>(value + deadZone) / (32768 - deadZone);
+    return 0.0f;
+}
+
+Play::Controls controls(const INPUT_GAMEPAD &pad, const INPUT_GAMEPAD &last, std::uint16_t pressed)
+{
+    Play::Controls result;
+    result.strafe = stick(pad.thumb_lx);
+    result.forward = stick(pad.thumb_ly);
+    result.turn = stick(pad.thumb_rx);
+    result.look = stick(pad.thumb_ry);
+    result.jump = (pressed & INPUT_GAMEPAD_A) != 0;
+    result.respawn = (pressed & INPUT_GAMEPAD_B) != 0;
+    result.breakBlock = pad.right_trigger > 70 && last.right_trigger <= 70;
+    result.placeBlock = pad.left_trigger > 70 && last.left_trigger <= 70;
+    if (pressed & (INPUT_GAMEPAD_DPAD_LEFT | INPUT_GAMEPAD_LEFT_SHOULDER)) result.select = -1;
+    if (pressed & (INPUT_GAMEPAD_DPAD_RIGHT | INPUT_GAMEPAD_RIGHT_SHOULDER)) result.select = 1;
+    return result;
+}
+
+Play::Diagnostics diagnostics()
+{
+    const Play::Diagnostics result = {{checkWorldCode(), checkPlatformCode(), checkTerrainCode(), checkChunkStorageCode()}};
+    const char *const names[] = {"world and trades", "clock/files/NBT", "terrain", "chunk storage"};
+    for (unsigned int i = 0; i < result.size(); ++i) {
+        xsdk_log_write("checks: %s: %s", names[i], result[i] ? result[i] : "PASS");
+    }
+    return result;
+}
+
+void showError(const char *detail)
+{
+    xsdk_log_write("play: %s", detail);
+    static const std::uint16_t title[] = {'L', 'C', 'E', ' ', 'S', 'a', 'n', 'd', 'b', 'o', 'x', 0};
+    static const std::uint16_t ok[] = {'O', 'K', 0};
+    std::array<std::uint16_t, 160> body = {};
+    for (unsigned int i = 0; i + 1 < body.size() && detail[i] != '\0'; ++i)
+        body[i] = static_cast<unsigned char>(detail[i]);
+    const std::uint16_t *const buttons[] = {ok};
+    XAM_OVERLAPPED overlapped = {};
+    std::uint32_t pressed = 0;
+    std::uint32_t result = xsdk_xam_message_box(0, title, body.data(), buttons, 1, &pressed, &overlapped);
+    while (result == ERROR_IO_PENDING || result == ERROR_IO_INCOMPLETE)
+        result = xsdk_xam_wait(&overlapped, 1000, nullptr);
+}
+
+const char *play()
+{
+    XsdkCompat::Presenter presenter;
+    if (!presenter.open()) return "Could not open the Xbox display. See default.log.";
+    auto world = std::make_unique<Play::Sandbox>();
+    auto frame = std::make_unique<Play::GameFrame>();
+    Play::Diagnostics report = {};
+    Play::Trader farmer;
+    int offer = 0;
+    auto tradeResult = Play::Trader::Ready;
+    Panel panel = Panel::Closed;
+    bool showControls = true, dirty = true;
+    bool shownFrame = false, movementLogged = false;
+    INPUT_GAMEPAD last = {};
+    auto previous = milliseconds();
+    const auto controlsUntil = previous + 14000;
+    std::int64_t nextFrame = previous;
+
     for (;;) {
-        INPUT_STATE input = {};
-        if (XamInputGetState(0, 0, &input) == ERROR_SUCCESS &&
-            (input.gamepad.buttons & INPUT_GAMEPAD_BACK)) {
-            return;
+        const auto now = milliseconds();
+        const auto elapsed = now - previous;
+        previous = now;
+        INPUT_STATE state = {};
+        XamInputGetState(0, 0, &state);
+        const auto &pad = state.gamepad;
+        const std::uint16_t pressed = pad.buttons & ~last.buttons;
+        if (pressed & INPUT_GAMEPAD_BACK) {
+            xsdk_log_write("play: quit");
+            return nullptr;
+        }
+        const Panel previousPanel = panel;
+        if (pressed & INPUT_GAMEPAD_START) {
+            panel = panel == Panel::Checks ? Panel::Closed : Panel::Checks;
+            if (panel == Panel::Checks) report = diagnostics();
+        } else if (panel == Panel::Trade && (pressed & (INPUT_GAMEPAD_B | INPUT_GAMEPAD_X))) {
+            panel = Panel::Closed;
+        } else if (panel == Panel::Closed && (pressed & INPUT_GAMEPAD_X) && world->nearFarmer()) {
+            panel = Panel::Trade;
+            tradeResult = Play::Trader::Ready;
+            xsdk_log_write("play: opened farmer trading");
+        }
+        if (panel != previousPanel) {
+            dirty = true;
         }
 
-        uint32_t address = 0;
-        NTSTATUS status = xsdk_present_begin(&address, kBeginTimeoutMs);
-        if (!NT_SUCCESS(status)) {
-            xsdk_log_write("minecraft360_port: xsdk_present_begin failed: 0x%08X",
-                           static_cast<unsigned>(status));
-            return;
+        const auto input = controls(pad, last, pressed);
+        last = pad;
+        if (panel == Panel::Trade && previousPanel == panel) {
+            if (input.select != 0) {
+                offer ^= 1;
+                tradeResult = Play::Trader::Ready;
+                dirty = true;
+            }
+            if (pressed & INPUT_GAMEPAD_A) {
+                tradeResult = farmer.trade(offer);
+                if (tradeResult == Play::Trader::Traded)
+                    xsdk_log_write("play: farmer trade XP %d rank %d", farmer.experience(), farmer.rank());
+                dirty = true;
+            }
         }
-
-        xsdk_gpu_resolve(address, width, height, clear_color);
-        xsdk_present_end();
+        if (panel == Panel::Closed && previousPanel == panel) {
+            const auto changed = world->update(input, static_cast<float>(elapsed) / 1000.0f);
+            if (!movementLogged && changed.moved && (input.strafe != 0.0f || input.forward != 0.0f)) {
+                xsdk_log_write("play: controller movement");
+                movementLogged = true;
+            }
+            if (changed.edited) xsdk_log_write("play: %s at %d,%d,%d", changed.placed ? "placed" : "broke",
+                changed.cell.x, changed.cell.y, changed.cell.z);
+            dirty = dirty || changed.dirty();
+        }
+        if (showControls && now >= controlsUntil) {
+            showControls = false;
+            dirty = true;
+        }
+        if (dirty && now >= nextFrame) {
+            const Play::TradePanel trade = {farmer, offer, tradeResult};
+            frame->draw(*world, showControls, panel == Panel::Checks ? &report : nullptr,
+                panel == Panel::Trade ? &trade : nullptr);
+            if (!presenter.show(frame->data())) return "Could not display the next frame. See default.log.";
+            if (!shownFrame) {
+                xsdk_log_write("play: first sandbox frame");
+                shownFrame = true;
+            }
+            dirty = false;
+            nextFrame = now + 33;
+        }
+        xsdk_thread_sleep(4);
     }
 }
 }
 
 int main()
 {
-    xsdk_log_write("minecraft360_port: starting real-source port probe");
-
-    const bool world_ok = probe_world_code();
-
-    NTSTATUS status = xsdk_splash_show(kSplashMs);
-    if (!NT_SUCCESS(status)) {
-        xsdk_log_write("minecraft360_port: splash failed: 0x%08X",
-                       static_cast<unsigned>(status));
+    xsdk_log_write("play: loading the chunk sandbox");
+    const char *failure;
+    try {
+        failure = play();
+    } catch (const std::exception &error) {
+        xsdk_log_write("play: sandbox startup exception: %s", error.what());
+        failure = "The sandbox could not start. See default.log.";
+    } catch (...) {
+        failure = "The sandbox stopped with an unexpected error. See default.log.";
     }
-
-    status = xsdk_gpu_open();
-    if (!NT_SUCCESS(status)) {
-        xsdk_log_write("minecraft360_port: GPU open failed: 0x%08X",
-                       static_cast<unsigned>(status));
-        return 1;
-    }
-
-    uint32_t width = 0;
-    uint32_t height = 0;
-    status = xsdk_present_open(XSDK_DISPLAY_720P, kBuffers, kSwapInterval, &width, &height);
-    if (!NT_SUCCESS(status)) {
-        xsdk_log_write("minecraft360_port: display open failed: 0x%08X",
-                       static_cast<unsigned>(status));
-        xsdk_gpu_close();
-        return 1;
-    }
-
-    xsdk_log_write("minecraft360_port: display %ux%u; world probe %s",
-                   static_cast<unsigned>(width),
-                   static_cast<unsigned>(height),
-                   world_ok ? "PASS" : "FAIL");
-
-    run(width, height, world_ok ? kPassColor : kFailColor);
-
-    xsdk_present_close();
-    xsdk_gpu_close();
-    xsdk_log_write("minecraft360_port: done");
-    return world_ok ? 0 : 2;
+    if (failure == nullptr) return 0;
+    showError(failure);
+    return 1;
 }

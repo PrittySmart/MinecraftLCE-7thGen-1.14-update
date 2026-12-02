@@ -137,8 +137,8 @@ public:
 	// Events
 
 	void ServerReadyCreate(bool create);	// Create the signal (or set to NULL)
-	void ServerReady();						// Signal that we are ready
-	void ServerReadyWait();					// Wait for the signal
+	void ServerReady(bool loaded);
+	bool ServerReadyWait();
 	void ServerReadyDestroy();				// Destroy signal
 	bool ServerReadyValid();				// Is non-NULL
 
@@ -199,6 +199,7 @@ private:
 
 	C4JThread::Event*	m_hServerStoppedEvent;
 	C4JThread::Event*	m_hServerReadyEvent;
+	bool m_serverLoaded;
 	bool m_bInitialised;
 
 #ifdef _XBOX_ONE

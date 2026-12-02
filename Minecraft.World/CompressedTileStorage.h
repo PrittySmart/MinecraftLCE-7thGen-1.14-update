@@ -1,5 +1,12 @@
 #pragma once
+#ifdef XSDK_PORT
+#include "ArrayWithLength.h"
+#include <mutex>
+class DataInputStream;
+class DataOutputStream;
+#else
 #include "xmcore.h"
+#endif
 
 // This class is used for the compressed storage of tile data. Unlike the SparseLightingStorage class, data is split into 512 blocks of 4x4x4 tiles. Then within each block, the
 // data is compressed as described below, with a selection of bits per tile available, in a method similar to a palettised image.
@@ -44,6 +51,9 @@ class CompressedTileStorage
 	friend class TileCompressData_SPU;
 private:
 	unsigned char	*indicesAndData;
+#ifdef XSDK_PORT
+	std::recursive_mutex cs_write;
+#endif
 public:
 	int				allocatedSize;
 private:
@@ -72,6 +82,8 @@ private:
 	inline static int getIndex(int block, int tile);
 	inline static void getBlockAndTile(int *block, int *tile, int x, int y, int z);
 	inline static void getBlock(int *block, int x, int y, int z);
+	int getUnlocked(int x, int y, int z);
+	void initializeAir();
 public:
 	void setData(byteArray dataIn, unsigned int inOffset);		// Set all tile values from a data array of length 32768 (128 x 16 x 16).
 	void getData(byteArray retArray, unsigned int retOffset);	// Gets all tile values into an array of length 32768.
@@ -93,12 +105,14 @@ public:
 	void queueForDelete(unsigned char *data);
 
 	static void tick();
+#ifndef XSDK_PORT
 	static int deleteQueueIndex;
 	static XLockFreeStack <unsigned char> deleteQueue[3];
 
 	static unsigned char compressBuffer[32768 + 256];
 
 	static CRITICAL_SECTION cs_write;
+#endif
 
 	int getAllocatedSize(int *count0, int *count1, int *count2, int *count4, int *count8);
 	int getHighestNonEmptyY();

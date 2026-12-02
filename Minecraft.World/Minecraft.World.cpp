@@ -10,6 +10,8 @@
 #include "BlockReplacements.h"
 #include "Biome.h"
 #include "Item.h"
+#include "ItemRegistry.h"
+#include "Villager114/WorkstationRegistry.h"
 #include "FurnaceRecipes.h"
 #include "Recipes.h"
 #include "Stats.h"
@@ -62,6 +64,10 @@ void MinecraftWorld_RunStaticCtors()
 		BlockReplacements::staticCtor();
 		Biome::staticCtor();	
 		Item::staticCtor();
+		ItemRegistry::registerBuiltins();
+#ifdef ENABLE_VILLAGE_PILLAGE
+		WorkstationRegistry::registerItemKeys();
+#endif
 		FurnaceRecipes::staticCtor();
 		Recipes::staticCtor();	
 #ifdef _DURANGO

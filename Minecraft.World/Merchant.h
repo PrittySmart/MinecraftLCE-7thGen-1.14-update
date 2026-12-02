@@ -14,4 +14,7 @@ public:
 	virtual void notifyTrade(MerchantRecipe *activeRecipe) = 0;
 	virtual void notifyTradeUpdated(shared_ptr<ItemInstance> item) = 0;
 	virtual int getDisplayName() = 0;
+#ifdef ENABLE_VILLAGE_PILLAGE
+	virtual int getTradeExperience() { return -1; }
+#endif
 };

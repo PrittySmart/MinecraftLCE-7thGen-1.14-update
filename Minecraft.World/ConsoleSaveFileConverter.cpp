@@ -4,6 +4,7 @@
 #include "ConsoleSaveFileIO.h"
 #include "ConsoleSaveFileConverter.h"
 #include "ProgressListener.h"
+#include "Villager114/RegistrySaveGuard.h"
 
 void ConsoleSaveFileConverter::ProcessSimpleFile(ConsoleSaveFile *sourceSave, FileEntry *sourceFileEntry, ConsoleSaveFile *targetSave, FileEntry *targetFileEntry)
 {
@@ -64,6 +65,21 @@ void ConsoleSaveFileConverter::ConvertSave(ConsoleSaveFile *sourceSave, ConsoleS
 	FileEntry *targetLdatFe = targetSave->createFile( ldatPath );
 	app.DebugPrintf("Processing level.dat\n");
 	ProcessSimpleFile(sourceSave, sourceLdatFe, targetSave, targetLdatFe);
+
+	// Preserve the workstation ID map and dimension POI records during a transfer.
+	vector<FileEntry *> *villagerFiles = sourceSave->getFilesWithPrefix(RegistrySaveGuard::DataPrefix);
+	if (villagerFiles != NULL)
+	{
+		for (vector<FileEntry *>::const_iterator it = villagerFiles->begin(); it != villagerFiles->end(); ++it)
+		{
+			FileEntry *sourceFile = *it;
+			FileEntry *targetFile = targetSave->createFile(ConsoleSavePath(sourceFile->data.filename));
+			sourceSave->setFilePointer(sourceFile, 0, NULL, FILE_BEGIN);
+			ProcessSimpleFile(sourceSave, sourceFile, targetSave, targetFile);
+			targetSave->closeHandle(targetFile);
+		}
+		delete villagerFiles;
+	}
 
 	// Process game rules
 	{

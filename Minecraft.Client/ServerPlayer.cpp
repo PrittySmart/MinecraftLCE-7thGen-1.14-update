@@ -961,7 +961,9 @@ bool ServerPlayer::openTrading(shared_ptr<Merchant> traderTarget)
 		nextContainerCounter();
 		containerMenu = new MerchantMenu(inventory, traderTarget, level);
 		containerMenu->containerId = containerCounter;
+#ifndef ENABLE_VILLAGE_PILLAGE
 		containerMenu->addSlotListener(this);
+#endif
 		shared_ptr<Container> container = ((MerchantMenu *) containerMenu)->getTradeContainer();
 
 		connection->send(shared_ptr<ContainerOpenPacket>(new ContainerOpenPacket(containerCounter, ContainerOpenPacket::TRADER_NPC, container->getName(), container->getContainerSize())));
@@ -978,6 +980,10 @@ bool ServerPlayer::openTrading(shared_ptr<Merchant> traderTarget)
 
 				connection->send(shared_ptr<CustomPayloadPacket>( new CustomPayloadPacket(CustomPayloadPacket::TRADER_LIST_PACKET, rawOutput.toByteArray())));
 		}
+#ifdef ENABLE_VILLAGE_PILLAGE
+		// Start publishing XP once the client can identify this menu.
+		containerMenu->addSlotListener(this);
+#endif
 	}
 	else
 	{
@@ -1024,7 +1030,11 @@ void ServerPlayer::refreshContainer(AbstractContainerMenu *container, vector<sha
 void ServerPlayer::setContainerData(AbstractContainerMenu *container, int id, int value)
 {
 	// 4J - added, so that furnace updates also have this hack
-    if (ignoreSlotUpdateHack)
+    if (ignoreSlotUpdateHack
+#ifdef ENABLE_VILLAGE_PILLAGE
+		&& (id != MerchantMenu::TRADE_EXPERIENCE_DATA || dynamic_cast<MerchantMenu *>(container) == NULL)
+#endif
+		)
 	{
         // Do not send this packet!
         //

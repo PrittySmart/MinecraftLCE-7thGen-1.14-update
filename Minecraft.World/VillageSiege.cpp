@@ -86,7 +86,7 @@ bool VillageSiege::tryToSetupSiege()
 		village = _village;
 
 		if (_village == NULL) continue;
-		if (_village->getDoorCount() < 10) continue;
+		if (_village->getSiteCount() < 10) continue;
 		if (_village->getStableAge() < 20) continue;
 		if (_village->getPopulationSize() < 20) continue;
 

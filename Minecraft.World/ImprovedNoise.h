@@ -1,6 +1,8 @@
 #pragma once
 #include "Synth.h"
 
+class Random;
+
 class ImprovedNoise : public Synth
 {
 	friend class PerlinNoise_SPU;

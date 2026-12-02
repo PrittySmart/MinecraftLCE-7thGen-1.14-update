@@ -802,6 +802,27 @@
     <ClInclude Include="Item.h">
       <Filter>net\minecraft\world\item</Filter>
     </ClInclude>
+    <ClInclude Include="ItemRegistry.h">
+      <Filter>net\minecraft\world\item</Filter>
+    </ClInclude>
+    <ClInclude Include="Villager114\RegistrySaveGuard.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Villager114\WorkstationRegistry.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Villager114\VillagePoi.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Villager114\VillagerRoutineGoal.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Villager114\TradeProgress.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Villager114\WorkstationTile.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
     <ClInclude Include="net.minecraft.world.item.h">
       <Filter>net\minecraft\world\item</Filter>
     </ClInclude>
@@ -1907,6 +1928,9 @@
       <Filter>net\minecraft\world\level\newbiome\layer</Filter>
     </ClInclude>
     <ClInclude Include="FlatLevelSource.h">
+      <Filter>net\minecraft\world\level\levelgen</Filter>
+    </ClInclude>
+    <ClInclude Include="FlatChunk.h">
       <Filter>net\minecraft\world\level\levelgen</Filter>
     </ClInclude>
     <ClInclude Include="LevelType.h">
@@ -3204,6 +3228,33 @@
     <ClCompile Include="Item.cpp">
       <Filter>net\minecraft\world\item</Filter>
     </ClCompile>
+    <ClCompile Include="ItemRegistry.cpp">
+      <Filter>net\minecraft\world\item</Filter>
+    </ClCompile>
+    <ClCompile Include="Villager114\RegistrySaveGuard.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Villager114\WorkstationRegistry.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Villager114\VillagePoi.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Villager114\VillagerRoutineGoal.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Villager114\TradeProgress.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Villager114\TradeProgressCore.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Villager114\TradeProgressSave.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Villager114\WorkstationTile.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="DiggerItem.cpp">
       <Filter>net\minecraft\world\item</Filter>
     </ClCompile>
@@ -4162,6 +4213,9 @@
       <Filter>net\minecraft\world\level\levelgen\structure</Filter>
     </ClCompile>
     <ClCompile Include="FlatLevelSource.cpp">
+      <Filter>net\minecraft\world\level\levelgen</Filter>
+    </ClCompile>
+    <ClCompile Include="FlatChunk.cpp">
       <Filter>net\minecraft\world\level\levelgen</Filter>
     </ClCompile>
     <ClCompile Include="LevelType.cpp">
