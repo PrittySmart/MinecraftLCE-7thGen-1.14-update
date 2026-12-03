@@ -6,8 +6,10 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-enum { Tu75PathBytes = 256 };
+enum { Tu75PathBytes = 256, Tu75UnloadTitle = 0x58565476 };
 #define TU75_PLUGIN_FILENAME "tu75_villagers_rgh.xex"
+#define TU75_EDITOR_FILENAME "tu75_villager_editor.xex"
+#define TU75_COMBINED_FILENAME "tu75_villagers_combined.xex"
 #define TU75_LOG_FILENAME "TU75Villagers.log"
 
 void tu75_write_instruction(uintptr_t address, uint32_t value);

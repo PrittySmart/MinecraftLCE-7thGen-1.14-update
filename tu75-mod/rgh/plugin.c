@@ -1,12 +1,15 @@
 #include "api.h"
 #ifdef TU75_EDITOR_PLUGIN
 #include "editor.h"
-#define TU75_REPORT_PREFIX "tu75-villager-editor: "
-#define TU75_MODULE_LOG "TU75VillagerEditor.log"
-#else
+#include "editor_ui.h"
+#endif
+#if !defined(TU75_EDITOR_PLUGIN) || defined(TU75_COMBINED_PLUGIN)
 #include "villager.h"
 #define TU75_REPORT_PREFIX "tu75-villagers: "
 #define TU75_MODULE_LOG TU75_LOG_FILENAME
+#else
+#define TU75_REPORT_PREFIX "tu75-villager-editor: "
+#define TU75_MODULE_LOG "TU75VillagerEditor.log"
 #endif
 #include "xsdk/plugin.h"
 
@@ -35,7 +38,7 @@ typedef struct {
 typedef uint32_t (*GetExecutionId)(const ExecutionId **execution_id);
 typedef void (*SweepIcacheRange)(void *address, uint32_t count);
 
-#ifndef TU75_EDITOR_PLUGIN
+#if !defined(TU75_EDITOR_PLUGIN) || defined(TU75_COMBINED_PLUGIN)
 static const uint32_t stock_recipe[] = {
     0x4BDB3B79, 0x39600007, 0x93DF0018, 0x39400001, 0x917F001C, 0x995F0020,
 };
@@ -62,7 +65,7 @@ void tu75_write_instruction(uintptr_t address, uint32_t value)
     flush_instruction(address);
 }
 
-#ifndef TU75_EDITOR_PLUGIN
+#if !defined(TU75_EDITOR_PLUGIN) || defined(TU75_COMBINED_PLUGIN)
 static void apply_trade_limit(HANDLE title)
 {
     const uintptr_t instruction = RecipeLimitInstruction;
@@ -108,14 +111,18 @@ static void apply_trade_limit(HANDLE title)
 }
 #endif
 
-static bool on_minecraft_launch(HANDLE title)
+static const ExecutionId *current_execution_id(HANDLE title)
 {
     const GetExecutionId read_id = (GetExecutionId)tu75_export("xam.xex", XamGetExecutionIdOrdinal);
     const ExecutionId *id = NULL;
     if (!read_id || read_id(&id) != 0 || !id || *XexExecutableModuleHandle != title ||
-        !MmIsAddressValid(id) || id->title_id != MinecraftTitleId) {
-        return false;
-    }
+        !MmIsAddressValid(id)) return NULL;
+    return id;
+}
+
+static bool on_minecraft_launch(HANDLE title, const ExecutionId *id)
+{
+    if (!id || id->title_id != MinecraftTitleId) return false;
     if (id->media_id != XblaMediaId || id->version != Tu75Version) {
         tu75_report("Skipped Minecraft because it is not the matched XBLA release with TU75 active.");
         return true;
@@ -133,7 +140,8 @@ static bool on_minecraft_launch(HANDLE title)
     } else {
         tu75_report("Skipped TU75 villager editor because the hook could not be verified.");
     }
-#else
+#endif
+#if !defined(TU75_EDITOR_PLUGIN) || defined(TU75_COMBINED_PLUGIN)
     apply_trade_limit(title);
     if (tu75_install_workstations(title)) {
         tu75_report("Installed TU75 villager workstation and spawn egg hooks.");
@@ -150,7 +158,8 @@ uint32_t xsdk_plugin_entry(HANDLE module, uint32_t reason, void *reserved)
     (void)module;
     (void)reserved;
     if (reason == 1 && *XexExecutableModuleHandle) {
-        on_minecraft_launch(*XexExecutableModuleHandle);
+        const HANDLE title = *XexExecutableModuleHandle;
+        on_minecraft_launch(title, current_execution_id(title));
     }
     return 1;
 }
@@ -165,18 +174,28 @@ void plugin_main(HANDLE module)
     const int64_t interval = -2500000; // 250 ms in NT's 100 ns units
     HANDLE previous = 0;
     bool handled = false;
-    // The game calls into this module on villager ticks. Stay resident until reboot.
     for (;;) {
         const HANDLE title = *XexExecutableModuleHandle;
         if (title != previous) {
             previous = title;
             handled = false;
         } else if (title && !handled) {
-            handled = on_minecraft_launch(title);
-        }
+            const ExecutionId *id = current_execution_id(title);
+            // The unload utility runs as a separate title after Minecraft exits.
+            // At that point the old game code and its scene callbacks are gone.
+            if (id && id->title_id == Tu75UnloadTitle) {
 #ifdef TU75_EDITOR_PLUGIN
-        tu75_poll_editor(title);
+                if (tu75_editor_keyboard_idle()) {
 #endif
+                    tu75_report("Safe unload requested after leaving Minecraft.");
+                    return;
+#ifdef TU75_EDITOR_PLUGIN
+                }
+#endif
+            } else {
+                handled = on_minecraft_launch(title, id);
+            }
+        }
         KeDelayExecutionThread(0, 0, &interval);
     }
 }

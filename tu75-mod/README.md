@@ -31,13 +31,21 @@ Use an RGH console and your installed XBLA Minecraft with TU75 active. The bundl
 2. Load `tu75_villagers_rgh.xex` in XBGuard's Module Explorer, or open `EnableTU75Villagers.xex` from Aurora's File Manager. When the launcher says **Armed**, close the message. Start Minecraft normally with TU75 enabled.
 3. Check `TU75Villagers.log` for `Installed TU75 villager workstation and spawn egg hooks.` With the included launcher the log is in the extracted folder. With XBGuard it can be beside the dashboard executable. If the launcher reports an error, check `EnableTU75Villagers.log`.
 
-The module checks the running title ID, media ID, TU version, image layout and original instructions before applying the hooks. It stays loaded so Minecraft can call it on villager ticks. Reboot the console to disable or replace the module. A world saved after generating patched careers and offers keeps those stock career and offer records.
+The module checks the running title ID, media ID, TU version, image layout and original instructions before applying the hooks. A world saved after generating patched careers and offers keeps those stock career and offer records.
 
 The module targets kernel 17559. The hooks were verified to attach in Xenia against the original TU75 executable. In-world testing on RGH hardware is pending.
 
 ## Villager editor
 
 The optional `tu75_villager_editor.xex` is in a separate ZIP on the draft release. It can run on its own or alongside this module. The editor ZIP includes a preset and instructions for applying it to a selected villager with a golden hoe.
+
+The combined ZIP has both features in `tu75_villagers_combined.xex`. To use it, reboot, then load that XEX through XBGuard as your sole villager module. The combined module writes workstation and editor messages to `TU75Villagers.log`.
+
+## Safe unload from Aurora
+
+Close the editor and any Xbox keyboard, save and leave your world, then exit Minecraft to Aurora. Run `UnloadTU75Villagers.xex` from Aurora's File Manager. Wait for the utility to report that the modules are unloaded. You can then load a new build through XBGuard.
+
+This utility unloads v0.7.0 and newer builds once Minecraft has exited. XBGuard's force-unload command can crash a running game when it frees a callback. Reboot to clear older builds.
 
 ## Xenia Canary
 

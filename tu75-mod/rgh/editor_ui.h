@@ -12,7 +12,10 @@ typedef struct {
     bool use_preset;
 } EditorDraft;
 
-// Runs on the editor's own thread using a snapshot of the villager.
-bool tu75_show_editor(HANDLE title, EditorDraft *draft);
+typedef enum { EditorRunning, EditorSaved, EditorDiscarded } EditorUiResult;
+
+void tu75_begin_editor_ui(void);
+EditorUiResult tu75_editor_ui_tick(void *ui, EditorDraft *draft);
+bool tu75_editor_keyboard_idle(void);
 
 #endif

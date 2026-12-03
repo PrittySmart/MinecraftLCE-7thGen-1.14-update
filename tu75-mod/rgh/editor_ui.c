@@ -11,13 +11,17 @@ enum {
     KeyboardChars = 120,
 };
 
-typedef struct {
-    HANDLE title;
-    uint32_t user;
+static struct {
+    XAM_OVERLAPPED request;
+    uint16_t initial[KeyboardChars];
+    uint16_t input[KeyboardChars];
     __typeof__(&XamGetOverlappedResult) result;
-    __typeof__(&XamIsUIActive) active;
-    __typeof__(&XamShowKeyboardUI) keyboard;
-} EditorDialogs;
+    uint32_t status;
+} keyboard;
+
+enum { Rows, NumberEntry, Finish };
+static size_t selected;
+static int page;
 
 typedef struct {
     uint16_t *cursor;
@@ -49,44 +53,72 @@ static void append_number(WideText *text, unsigned number)
     while (count) append_char(text, digits[--count]);
 }
 
-static bool wait_for_ui(const EditorDialogs *dialogs)
+static bool keyboard_ready(void)
 {
-    const int64_t interval = -500000;
-    for (int i = 0; i < 40 && *XexExecutableModuleHandle == dialogs->title; ++i) {
-        if (!dialogs->active()) return true;
-        KeDelayExecutionThread(0, 0, &interval);
-    }
-    return false;
+    if (!keyboard.request.event || keyboard.status != ERROR_IO_PENDING) return true;
+    const int64_t now = 0;
+    return NtWaitForSingleObjectEx(keyboard.request.event, 1, 0, &now) == 0;
 }
 
-static bool finish(const EditorDialogs *dialogs, XAM_OVERLAPPED *request, uint32_t status)
+bool tu75_editor_keyboard_idle(void)
 {
-    if (status == ERROR_IO_PENDING) {
-        uint32_t length = 0;
-        const NTSTATUS waited = NtWaitForSingleObjectEx(request->event, 1, 0, NULL);
-        status = NT_SUCCESS(waited) ? dialogs->result(request, &length, 0) : (uint32_t)waited;
+    if (!keyboard_ready()) return false;
+    if (keyboard.request.event) {
+        NtClose(keyboard.request.event);
+        keyboard.request.event = 0;
     }
-    NtClose(request->event);
-    return status == ERROR_SUCCESS && *XexExecutableModuleHandle == dialogs->title;
+    return true;
 }
 
-static bool keyboard(const EditorDialogs *dialogs, const uint16_t *title, const uint16_t *description,
-    const uint16_t *initial, char output[KeyboardChars])
+static bool start_keyboard(const uint16_t *title, const uint16_t *description, const uint16_t *initial)
 {
-    XAM_OVERLAPPED request = {0};
-    if (!dialogs->result || !dialogs->active || !dialogs->keyboard) {
+    const __typeof__(&XamShowKeyboardUI) show =
+        (__typeof__(&XamShowKeyboardUI))tu75_export("xam.xex", XamShowKeyboardOrdinal);
+    const __typeof__(&XamIsUIActive) active =
+        (__typeof__(&XamIsUIActive))tu75_export("xam.xex", XamIsUIActiveOrdinal);
+    const __typeof__(&XamUserGetSigninState) signin =
+        (__typeof__(&XamUserGetSigninState))tu75_export("xam.xex", XamUserGetSigninStateOrdinal);
+    keyboard.result = (__typeof__(&XamGetOverlappedResult))tu75_export("xam.xex", XamGetOverlappedResultOrdinal);
+    if (!show || !keyboard.result || !tu75_editor_keyboard_idle() || (active && active())) {
         tu75_report("Xbox keyboard entry is unavailable.");
         return false;
     }
-    if (!wait_for_ui(dialogs) || !NT_SUCCESS(NtCreateEvent(&request.event, NULL, 0, 0))) return false;
-    uint16_t input[KeyboardChars];
-    for (size_t i = 0; i < KeyboardChars; ++i) input[i] = 0;
-    const uint32_t status = dialogs->keyboard(dialogs->user, 0, initial, title, description, input, KeyboardChars, &request);
-    if (!finish(dialogs, &request, status)) return false;
+
+    uint32_t pad = AnyUser;
+    for (uint32_t user = 0; signin && user < 4; ++user) {
+        if (signin(user)) {
+            pad = user;
+            break;
+        }
+    }
+    size_t length = 0;
+    for (; length + 1 < KeyboardChars && initial[length]; ++length) keyboard.initial[length] = initial[length];
+    keyboard.initial[length] = 0;
+    for (size_t i = 0; i < KeyboardChars; ++i) keyboard.input[i] = 0;
+    keyboard.request = (XAM_OVERLAPPED){0};
+    if (!NT_SUCCESS(NtCreateEvent(&keyboard.request.event, NULL, 0, 0))) return false;
+    keyboard.status = show(
+        pad, 0, keyboard.initial, title, description, keyboard.input, KeyboardChars, &keyboard.request);
+    if (keyboard.status == ERROR_SUCCESS || keyboard.status == ERROR_IO_PENDING) return true;
+    tu75_editor_keyboard_idle();
+    tu75_report("Xbox could not open the editor keyboard.");
+    return false;
+}
+
+static bool read_keyboard(char output[KeyboardChars])
+{
+    uint32_t status = keyboard.status;
+    if (status == ERROR_IO_PENDING) {
+        uint32_t length = 0;
+        status = keyboard.result(&keyboard.request, &length, 0);
+    }
+    keyboard.status = status;
+    tu75_editor_keyboard_idle();
+    if (status != ERROR_SUCCESS) return false;
     for (size_t i = 0; i < KeyboardChars; ++i) {
-        if (input[i] > 127) return false;
-        output[i] = (char)input[i];
-        if (!input[i]) return true;
+        if (keyboard.input[i] > 127) return false;
+        output[i] = (char)keyboard.input[i];
+        if (!output[i]) return true;
     }
     return false;
 }
@@ -140,18 +172,20 @@ static bool parse_row(const char *prefix, const char *input, EditorConfig *parse
     return tu75_read_editor_config(command, parsed);
 }
 
-static void change_profession(const EditorDialogs *dialogs, EditorDraft *draft)
+static bool begin_profession_edit(const EditorDraft *draft)
 {
     uint16_t initial[12] = {0};
     WideText text = {initial, sizeof initial / sizeof initial[0]};
     append_number(&text, (unsigned)draft->config.profession);
     append_char(&text, ' ');
     append_number(&text, (unsigned)draft->config.career);
-    char input[KeyboardChars];
-    if (!keyboard(dialogs, u"Profession and career",
+    return start_keyboard(u"Profession and career",
         u"Enter two numbers. Groups are 0 farmer, 1 librarian, 2 cleric, 3 smith, 4 butcher, 5 nitwit. Nitwit uses career 0.",
-        initial, input)) return;
+        initial);
+}
 
+static void change_profession(EditorDraft *draft, const char *input)
+{
     int profession, career;
     if (!tu75_read_career_spec(input, &profession, &career)) return;
     if (draft->config.profession == profession && draft->config.career == career) return;
@@ -187,10 +221,11 @@ static bool same_trade(const EditorTrade *left, const EditorTrade *right)
         left->uses == right->uses;
 }
 
-static void edit_trade(const EditorDialogs *dialogs, EditorDraft *draft, size_t row)
+static const EditorTrade placeholder = {{SpawnerId, 1, 0}, {0, 0, 0}, {SpawnerId, 1, 0}, 16};
+
+static bool begin_trade_edit(const EditorDraft *draft, size_t row)
 {
     const bool append = row == draft->config.trade_count;
-    const EditorTrade placeholder = {{SpawnerId, 1, 0}, {0, 0, 0}, {SpawnerId, 1, 0}, 16};
     const EditorTrade *previous = append ? &placeholder : &draft->config.trades[row];
     uint16_t initial[KeyboardChars];
     initial[0] = 0;
@@ -199,12 +234,15 @@ static void edit_trade(const EditorDialogs *dialogs, EditorDraft *draft, size_t 
     append_spec(&text, &previous->extra);
     append_spec(&text, &previous->sell);
     append_number(&text, (unsigned)previous->uses);
-
-    char input[KeyboardChars];
-    if (!keyboard(dialogs, append ? u"Add trade" : u"Edit trade",
+    return start_keyboard(append ? u"Add trade" : u"Edit trade",
         u"Enter cost, second cost and result as item ID, count, data. End with max uses. Second cost 0 0 0 is empty. Type - to remove.",
-        initial, input)) return;
+        initial);
+}
 
+static void edit_trade(EditorDraft *draft, size_t row, const char *input)
+{
+    const bool append = row == draft->config.trade_count;
+    const EditorTrade *previous = append ? &placeholder : &draft->config.trades[row];
     if (is_remove(input)) {
         if (append) return;
         --draft->config.trade_count;
@@ -227,58 +265,57 @@ static void edit_trade(const EditorDialogs *dialogs, EditorDraft *draft, size_t 
     draft->offers_changed = true;
 }
 
-bool tu75_show_editor(HANDLE title, EditorDraft *draft)
+void tu75_begin_editor_ui(void)
 {
-    EditorDialogs dialogs = {
-        .title = title,
-        .user = AnyUser,
-        .result = (__typeof__(&XamGetOverlappedResult))tu75_export("xam.xex", XamGetOverlappedResultOrdinal),
-        .active = (__typeof__(&XamIsUIActive))tu75_export("xam.xex", XamIsUIActiveOrdinal),
-        .keyboard = (__typeof__(&XamShowKeyboardUI))tu75_export("xam.xex", XamShowKeyboardOrdinal),
-    };
-    const __typeof__(&XamUserGetSigninState) signin =
-        (__typeof__(&XamUserGetSigninState))tu75_export("xam.xex", XamUserGetSigninStateOrdinal);
-    if (signin) {
-        for (uint32_t user = 0; user < 4; ++user) {
-            if (signin(user)) {
-                dialogs.user = user;
-                break;
-            }
+    tu75_reset_editor_menu();
+    selected = 0;
+    page = Rows;
+}
+
+EditorUiResult tu75_editor_ui_tick(void *ui, EditorDraft *draft)
+{
+    if (page == NumberEntry) {
+        if (!keyboard_ready()) return EditorRunning;
+        char input[KeyboardChars];
+        if (read_keyboard(input)) {
+            if (!selected) change_profession(draft, input);
+            else edit_trade(draft, selected - 1, input);
         }
+        page = Rows;
     }
 
-    size_t selected = 0;
-    for (;;) {
-        const size_t end = draft->config.trade_count + (draft->config.trade_count < Tu75EditorMaxTrades);
-        if (selected > end) selected = end;
-        uint16_t screen[Tu75MenuTextChars];
-        screen[0] = 0;
-        WideText text = {screen, sizeof screen / sizeof screen[0]};
-        size_t first = selected ? selected - 1 : 0;
-        for (size_t row = first; row <= end && row < first + 3; ++row) {
-            append_text(&text, row == selected ? u"> " : u"  ");
-            describe_row(&text, draft, row);
-        }
-        const uint16_t *edit = u"Edit trade";
-        if (!selected) edit = u"Edit profession";
-        else if (selected > draft->config.trade_count) edit = u"Add trade";
-        const uint16_t *const buttons[] = {u"Previous", u"Next", edit, u"Finish"};
-        uint32_t choice;
-        if (!tu75_editor_menu(title, u"Villager trade editor", screen, buttons, 4, 2, &choice)) return false;
-        if (choice > 3) return false;
-        if (choice == 0 && selected) --selected;
-        if (choice == 1 && selected < end) ++selected;
-        if (choice == 2) {
-            if (selected == 0) change_profession(&dialogs, draft);
-            else edit_trade(&dialogs, draft, selected - 1);
-        }
-        if (choice == 3) {
-            static const uint16_t *const finish_buttons[] = {u"Save draft", u"Use preset", u"Discard"};
-            if (!tu75_editor_menu(title, u"Save villager edit",
-                u"Save the draft or select the preset file. Use the golden hoe on the same villager to apply it.",
-                finish_buttons, 3, 0, &choice)) return false;
-            draft->use_preset = choice == 1;
-            return draft->use_preset || (choice == 0 && draft->changed);
-        }
+    uint32_t choice;
+    if (page == Finish) {
+        static const uint16_t *const buttons[] = {u"Save draft", u"Use preset", u"Discard"};
+        const EditorMenuResult result = tu75_editor_menu(ui, u"Save villager edit",
+            u"Save the draft or select the preset file. Use the golden hoe on the same villager to apply it.",
+            buttons, 3, 0, &choice);
+        if (result == MenuWaiting) return EditorRunning;
+        if (result == MenuCancelled) return EditorDiscarded;
+        draft->use_preset = choice == 1;
+        return draft->use_preset || (choice == 0 && draft->changed) ? EditorSaved : EditorDiscarded;
     }
+
+    const size_t end = draft->config.trade_count + (draft->config.trade_count < Tu75EditorMaxTrades);
+    if (selected > end) selected = end;
+    uint16_t screen[Tu75MenuTextChars];
+    screen[0] = 0;
+    WideText text = {screen, sizeof screen / sizeof screen[0]};
+    const size_t first = selected ? selected - 1 : 0;
+    for (size_t row = first; row <= end && row < first + 3; ++row) {
+        append_text(&text, row == selected ? u"> " : u"  ");
+        describe_row(&text, draft, row);
+    }
+    const uint16_t *edit = u"Edit trade";
+    if (!selected) edit = u"Edit profession";
+    else if (selected > draft->config.trade_count) edit = u"Add trade";
+    const uint16_t *const buttons[] = {u"Previous", u"Next", edit, u"Finish"};
+    const EditorMenuResult result = tu75_editor_menu(ui, u"Villager trade editor", screen, buttons, 4, 2, &choice);
+    if (result == MenuCancelled) return EditorDiscarded;
+    if (result == MenuWaiting) return EditorRunning;
+    if (choice == 0 && selected) --selected;
+    if (choice == 1 && selected < end) ++selected;
+    if (choice == 2 && (selected ? begin_trade_edit(draft, selected - 1) : begin_profession_edit(draft))) page = NumberEntry;
+    if (choice == 3) page = Finish;
+    return EditorRunning;
 }

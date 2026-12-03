@@ -2,14 +2,16 @@
 
 This separate XBGuard module edits a selected villager's profession and trade offers in the original XBLA game with TU75 active. It works alongside the TU75 workstation module and uses the standard TU75 villager save fields.
 
-The editor loads at `0x91550000`, below `ximecore.xex` on kernel 17559. Reboot before replacing the previous editor XEX.
+The standalone editor loads at `0x91550000`, below `ximecore.xex` on kernel 17559. The combined build includes the editor and workstations in one module at `0x91540000`. Reboot before replacing an editor from v0.6.2 or earlier.
 
 1. Extract the editor ZIP and load `tu75_villager_editor.xex` through XBGuard's Module Explorer.
 2. In your offline world, hold a **golden hoe** and press **LT** on an adult villager, including a nitwit. Minecraft opens the trade editor in its own menu. Use **Previous** and **Next** to move between rows. The edit button shows the action for the selected row. Press **B** to close the editor and discard the draft.
 3. Select the **Mob Spawner x1 → Mob Spawner x1** row and choose **Add trade**. The spawner row is a placeholder inside the editor. Type `-` on an existing row to remove it.
 4. Choose **Finish** and **Save draft**, then press **LT** with the golden hoe on the same villager to apply it. Interact with an empty hand to view the offers. Save your world to keep the edits.
 
-The Xbox keyboard accepts numeric TU75 item IDs, counts, and data values. Each row can contain up to two costs and one result. The selected villager's original item data and stock are retained for rows you leave alone. The list supports up to 12 offers. Close any open trade before using the editor. Reboot to remove or replace the module.
+The Xbox keyboard accepts numeric TU75 item IDs, counts, and data values. Each row can contain up to two costs and one result. The selected villager's original item data and stock are retained for rows you leave alone. The list supports up to 12 offers. Close any open trade before using the editor.
+
+To unload, close the editor and keyboard, save and exit Minecraft, then run `UnloadTU75Villagers.xex` in Aurora. Wait for the unload confirmation before replacing the module.
 
 ## Preset format
 
@@ -35,4 +37,4 @@ The numbers on each `trade` row are the **first cost**, **second cost**, **resul
 
 Use `profession 5 0` alone to make the villager a nitwit and clear their offers. Use `profession 0 0` alone to generate the stock offers for a randomly selected career in profession group 0. The same format applies to groups 1–4. With custom trade rows, use a specific career or enter career 0 to select the first career in the group. Omit the profession line to keep the villager's current profession while replacing their offers.
 
-Check `TU75VillagerEditor.log`, usually beside the dashboard executable when loaded through XBGuard. `Installed TU75 villager editor hook.` confirms attachment, `Golden hoe selected a villager for editing.` confirms the interaction reached the editor, and `Applied villager edit.` confirms an edit. In-world testing and saving on physical RGH hardware are pending.
+Check `TU75VillagerEditor.log`, usually beside the dashboard executable when loaded through XBGuard. The combined module uses `TU75Villagers.log`. The log records whether the editor hook installed, whether the golden hoe selected the villager, and whether Minecraft opened the menu. In-world testing and saving on physical RGH hardware are pending.

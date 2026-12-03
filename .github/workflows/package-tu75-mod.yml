@@ -67,10 +67,12 @@ jobs:
 
           rgh_archive="$RUNNER_TEMP/Minecraft-$tag-rgh.zip"
           editor_archive="$RUNNER_TEMP/Minecraft-$tag-editor.zip"
+          combined_archive="$RUNNER_TEMP/Minecraft-$tag-combined.zip"
           stage="$RUNNER_TEMP/rgh"
           editor="$RUNNER_TEMP/editor"
-          mkdir -p "$stage/licenses" "$editor"
-          cp build-tu75/{EnableTU75Villagers,tu75_villagers_rgh}.xex "$stage/"
+          combined="$RUNNER_TEMP/combined"
+          mkdir -p "$stage/licenses" "$editor" "$combined"
+          cp build-tu75/{EnableTU75Villagers,UnloadTU75Villagers,tu75_villagers_rgh}.xex "$stage/"
           cp tu75-mod/README.md "$stage/"
           cp "$HOME/xsdk/LICENSE" "$stage/licenses/xsdk-LICENSE.txt"
           cp "$HOME/xsdk/THIRD_PARTY_NOTICES.md" "$stage/licenses/"
@@ -79,20 +81,25 @@ jobs:
           curl -fsSL --retry 3 "https://sourceware.org/pub/newlib/$newlib.tar.gz" -o "$tarball"
           printf '6ff27e3bf022666f43f7802255be680eeff722ac181b1725d21e2e8318604ee3  %s\n' "$tarball" | sha256sum -c
           tar -xOzf "$tarball" "$newlib/COPYING.NEWLIB" > "$stage/licenses/COPYING.NEWLIB"
-          cp build-tu75/tu75_villager_editor.xex "$editor/"
+          cp build-tu75/{UnloadTU75Villagers,tu75_villager_editor}.xex "$editor/"
           cp tu75-mod/EDITOR.md "$editor/README.md"
           cp tu75-mod/TU75VillagerEditor.example.txt "$editor/"
           cp -R "$stage/licenses" "$editor/"
-          python3 - "$stage" "$editor" build-tu75/tu75_villager_mod.xex <<'PY'
+          cp build-tu75/{UnloadTU75Villagers,tu75_villagers_combined}.xex "$combined/"
+          cp tu75-mod/README.md tu75-mod/EDITOR.md tu75-mod/TU75VillagerEditor.example.txt "$combined/"
+          cp -R "$stage/licenses" "$combined/"
+          python3 - "$stage" "$editor" "$combined" build-tu75/tu75_villager_mod.xex <<'PY'
           import struct
           import sys
           from pathlib import Path
 
-          rgh, editor, xenia = map(Path, sys.argv[1:])
+          rgh, editor, combined, xenia = map(Path, sys.argv[1:])
           images = (
               (rgh / "EnableTU75Villagers.xex", False),
+              (rgh / "UnloadTU75Villagers.xex", False),
               (rgh / "tu75_villagers_rgh.xex", True),
               (editor / "tu75_villager_editor.xex", True),
+              (combined / "tu75_villagers_combined.xex", True),
               (xenia, True),
           )
           ranges = []
@@ -106,7 +113,10 @@ jobs:
                   image_size = struct.unpack_from(">I", xex, security + 4)[0]
                   end = base + image_size
                   assert 0x91429000 <= base < end <= 0x91680000, f"{path.name} is outside the kernel 17559 plugin gap"
-                  ranges.append((base, end, path.name))
+                  if path.parent == combined:
+                      assert base == 0x91540000 and end <= 0x91550000, "Combined module exceeds the workstation slot"
+                  else:
+                      ranges.append((base, end, path.name))
                   print(f"{path.name} image range {base:#010x}–{end:#010x} (end exclusive)")
 
           ranges.sort()
@@ -123,7 +133,12 @@ jobs:
             sha256sum ./*.xex > SHA256SUMS
             zip -qr "$editor_archive" .
           )
-          for asset in "$archive" "$rgh_archive" "$editor_archive"; do
+          (
+            cd "$combined"
+            sha256sum ./*.xex > SHA256SUMS
+            zip -qr "$combined_archive" .
+          )
+          for asset in "$archive" "$rgh_archive" "$editor_archive" "$combined_archive"; do
             if ! jq -e --arg name "$(basename "$asset")" \
                  '.assets[] | select(.name == $name and .state == "uploaded")' <<< "$release" >/dev/null; then
               gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY"

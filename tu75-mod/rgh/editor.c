@@ -28,6 +28,7 @@ enum {
     StackBytes = 68,
     RecipeBytes = 36,
     OfferRewardsXp = 0x20,
+    EntityRuntimeId = 0x0C,
     EntityUuidString = 0x258,
     MaxUuidChars = 64,
     ConfigBytes = 2048,
@@ -40,6 +41,7 @@ typedef void (*Destroy)(void *object);
 typedef struct {
     HANDLE title;
     const void *level;
+    int entity_id;
     size_t uuid_length;
     uint16_t uuid[MaxUuidChars];
     int profession;
@@ -230,12 +232,8 @@ static EditorStack describe_stack(const GameSharedPtr *stack)
 
 static bool capture_session(void *villager)
 {
-    size_t length;
+    size_t length = 0;
     const uint16_t *uuid = entity_uuid(villager, &length);
-    if (!uuid) {
-        tu75_report("The selected villager's entity ID could not be read.");
-        return false;
-    }
     const int profession = tu75_villager_profession(villager);
     const int career = tu75_villager_career(villager);
     const MerchantOffers *offers = pointer_at(villager, Offers);
@@ -244,8 +242,9 @@ static bool capture_session(void *villager)
 
     session.title = *XexExecutableModuleHandle;
     session.level = pointer_at(villager, EntityLevel);
-    session.uuid_length = length;
-    for (size_t i = 0; i < length; ++i) session.uuid[i] = uuid[i];
+    session.entity_id = int_at(villager, EntityRuntimeId);
+    session.uuid_length = uuid ? length : 0;
+    for (size_t i = 0; i < session.uuid_length; ++i) session.uuid[i] = uuid[i];
     session.profession = profession;
     session.career = career;
     session.offers = offers;
@@ -272,7 +271,9 @@ static bool capture_session(void *villager)
 
 static bool same_villager(const void *villager)
 {
-    if (session.title != *XexExecutableModuleHandle || session.level != pointer_at(villager, EntityLevel)) return false;
+    if (session.title != *XexExecutableModuleHandle || session.level != pointer_at(villager, EntityLevel) ||
+        session.entity_id != int_at(villager, EntityRuntimeId)) return false;
+    if (!session.uuid_length) return true;
     size_t length;
     const uint16_t *uuid = entity_uuid(villager, &length);
     if (!uuid || length != session.uuid_length) return false;
@@ -316,17 +317,30 @@ static bool apply_draft(void *villager)
     return true;
 }
 
-void tu75_poll_editor(HANDLE title)
+void tu75_tick_editor(void *ui)
 {
-    static HANDLE pending_title;
+    static HANDLE ui_title;
+    const HANDLE title = *XexExecutableModuleHandle;
+    if (title != ui_title) {
+        int old = Editing;
+        atomic_compare_exchange_strong(&editor_state, &old, Idle);
+        old = Pending;
+        atomic_compare_exchange_strong(&editor_state, &old, Idle);
+        ui_title = title;
+    }
+
     int phase = Ready;
     if (atomic_compare_exchange_strong(&editor_state, &phase, Editing)) {
-        bool pending = title && title == session.title && tu75_show_editor(title, &session.draft);
-        pending_title = pending ? title : 0;
-        atomic_store(&editor_state, pending ? Pending : Idle);
-    } else if (phase == Pending && title != pending_title) {
-        atomic_compare_exchange_strong(&editor_state, &phase, Idle);
+        if (!title || title != session.title) {
+            atomic_store(&editor_state, Idle);
+            return;
+        }
+        tu75_begin_editor_ui();
+    } else if (phase != Editing) {
+        return;
     }
+    const EditorUiResult result = tu75_editor_ui_tick(ui, &session.draft);
+    if (result != EditorRunning) atomic_store(&editor_state, result == EditorSaved ? Pending : Idle);
 }
 
 static void use_editor(void *villager)
