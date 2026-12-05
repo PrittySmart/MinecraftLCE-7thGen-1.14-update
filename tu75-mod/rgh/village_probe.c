@@ -177,7 +177,8 @@ static bool range_is_mapped(uintptr_t address, uint32_t bytes)
 
 static bool copy_code(HANDLE title, HANDLE file, uint32_t image_base, uint32_t image_size)
 {
-    CaptureMap map = {0};
+    CaptureMap map;
+    map.count = 0;
     if (map_pe_sections(&map, image_base, image_size)) {
         tu75_report("Village capture is using the loaded PE section table.");
     } else {
