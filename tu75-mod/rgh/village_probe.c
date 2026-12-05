@@ -91,8 +91,8 @@ static bool copy_code(HANDLE title, HANDLE file, uint32_t image_base, uint32_t i
 
 void tu75_capture_village_code(HANDLE title, uint32_t image_base, uint32_t image_size)
 {
-    static const char marker[] = "\\Device\\Harddisk0\\Partition1\\TU75VillageProbe.txt";
-    static const char output[] = "\\Device\\Harddisk0\\Partition1\\TU75VillageCode.bin";
+    static const char marker[] = TU75_VILLAGE_USB_ROOT "TU75VillageProbe.txt";
+    static const char output[] = TU75_VILLAGE_USB_ROOT "TU75VillageCode.bin";
     const ANSI_STRING marker_name = {sizeof marker - 1, sizeof marker, marker};
     const ANSI_STRING output_name = {sizeof output - 1, sizeof output, output};
     const OBJECT_ATTRIBUTES marker_path = {.name = &marker_name};

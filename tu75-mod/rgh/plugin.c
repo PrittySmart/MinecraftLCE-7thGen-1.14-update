@@ -176,8 +176,7 @@ void plugin_main(HANDLE module)
 #ifdef TU75_EDITOR_PLUGIN
     xsdk_plugin_log_open("\\Device\\Harddisk0\\Partition1\\" TU75_MODULE_LOG);
 #else
-    char path[Tu75PathBytes];
-    if (tu75_sibling_path(path, TU75_MODULE_LOG)) xsdk_plugin_log_open(path);
+    xsdk_plugin_log_open(TU75_VILLAGE_USB_ROOT TU75_MODULE_LOG);
 #endif
     tu75_report("Armed for the next Minecraft launch.");
 

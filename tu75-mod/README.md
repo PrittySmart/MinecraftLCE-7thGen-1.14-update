@@ -29,7 +29,7 @@ Use an RGH console and your installed XBLA Minecraft with TU75 active. The bundl
 
 1. Extract the RGH ZIP to its own folder on the console. Keep `EnableTU75Villagers.xex` and `tu75_villagers_rgh.xex` together.
 2. Load `tu75_villagers_rgh.xex` in XBGuard's Module Explorer, or open `EnableTU75Villagers.xex` from Aurora's File Manager. When the launcher says **Armed**, close the message. Start Minecraft normally with TU75 enabled.
-3. Check `TU75Villagers.log` for `Installed TU75 villager workstation and spawn egg hooks.` With the included launcher the log is in the extracted folder. With XBGuard it can be beside the dashboard executable. If the launcher reports an error, check `EnableTU75Villagers.log`.
+3. Check `Usb1:\TU75Villagers.log` for `Installed TU75 villager workstation and spawn egg hooks.` If you use the included launcher, its own log is next to `EnableTU75Villagers.xex`.
 
 The module checks the running title ID, media ID, TU version, image layout and original instructions before applying the hooks. A world saved after generating patched careers and offers keeps those stock career and offer records.
 
@@ -37,11 +37,11 @@ The module targets kernel 17559. The hooks were verified to attach in Xenia agai
 
 ## Village generation diagnostic
 
-The v0.8.4 workstation module can capture the title sections needed to verify the village-generation hook. This runs only when `Hdd1:\TU75VillageProbe.txt` is present. The marker and the capture stay on your console.
+The workstation module can capture the title sections needed to verify the village-generation hook. Use the drive displayed as **Usb1** in Aurora. The module reads the marker and writes the capture and log at the root of that drive.
 
-1. Reboot, then copy the RGH ZIP's `README.md` to the root of `Hdd1:` and rename the copy to `TU75VillageProbe.txt`.
-2. Load only `tu75_villagers_rgh.xex` from the RGH ZIP in XBGuard. Start Minecraft with TU75 enabled and stay at the main menu until the module reports `Saved TU75VillageCode.bin.` in its log.
-3. Copy `Hdd1:\TU75VillageCode.bin` off the console. Attach it privately to the conversation where the diagnostic was requested. It contains the executable sections and the read-only tables ahead of them.
+1. Reboot with **Usb1** connected. Copy `tu75_villagers_rgh.xex` and the RGH ZIP's `README.md` to the root of `Usb1:`. Rename the README copy to `TU75VillageProbe.txt`.
+2. Load `Usb1:\tu75_villagers_rgh.xex` in XBGuard. Start Minecraft with TU75 enabled and stay at the main menu until `Usb1:\TU75Villagers.log` reports `Saved TU75VillageCode.bin.`
+3. After returning to Aurora, attach `Usb1:\TU75VillageCode.bin` privately to the conversation where the diagnostic was requested. It contains the executable sections and the read-only tables ahead of them. If the capture is missing, attach `Usb1:\TU75Villagers.log`.
 4. Remove the marker file and reboot before returning to your regular module.
 
 ## Villager editor
