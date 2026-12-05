@@ -29,20 +29,19 @@ Use an RGH console and your installed XBLA Minecraft with TU75 active. The bundl
 
 1. Extract the RGH ZIP to its own folder on the console. Keep `EnableTU75Villagers.xex` and `tu75_villagers_rgh.xex` together.
 2. Load `tu75_villagers_rgh.xex` in XBGuard's Module Explorer, or open `EnableTU75Villagers.xex` from Aurora's File Manager. When the launcher says **Armed**, close the message. Start Minecraft normally with TU75 enabled.
-3. Check `Usb1:\TU75VillageProbe.log` for `Installed TU75 villager workstation and spawn egg hooks.` If you use the included launcher, its own log is next to `EnableTU75Villagers.xex`.
+3. Check `Usb1:\TU75Villagers.log` for `Installed TU75 village meeting point and library generation.` If you use the included launcher, its own log is next to `EnableTU75Villagers.xex`.
 
 The module checks the running title ID, media ID, TU version, image layout and original instructions before applying the hooks. A world saved after generating patched careers and offers keeps those stock career and offer records.
 
 The module targets kernel 17559. The hooks were verified to attach in Xenia against the original TU75 executable. In-world testing on RGH hardware is pending.
 
-## Village generation diagnostic
+## Updated village generation
 
-This diagnostic workstation module automatically captures the title sections needed to verify the village-generation hook. Use the drive displayed as **Usb1** in Aurora. The module overwrites the previous probe log when it loads and the previous capture when TU75 starts.
+Village centers generate with a paved, open well courtyard, torches, and hay bales. Libraries gain a carpet runner and ground-level bookshelves that count as librarian workstations. The stock crafting table remains available for cartographers.
 
-1. Reboot with **Usb1** connected. Copy `tu75_villagers_rgh.xex` to the root of `Usb1:`.
-2. Start Minecraft with TU75 enabled and load `Usb1:\tu75_villagers_rgh.xex` in XBGuard at Minecraft's main menu. The probe checks the running title before starting the capture. Stay at the main menu for the Xbox notification. If you miss it, check `Usb1:\TU75VillageProbe.log` for `Saved TU75VillageCode.bin.`
-3. After returning to Aurora, attach `Usb1:\TU75VillageCode.bin` privately to the conversation where the diagnostic was requested. It contains the executable sections and the read-only tables ahead of them. If the capture is missing, attach `Usb1:\TU75VillageProbe.log`.
-4. Reboot before returning to your regular module.
+Load the mod before creating a world with **Generate Structures** enabled. A Creative Superflat world makes it easy to find and inspect a village. TU75 still chooses village locations, building footprints, and which buildings generate. The changes run when a village's chunks are first populated. Abandoned villages use their stock generation.
+
+The optional developer build flag `TU75_USB_VILLAGE_PROBE=ON` enables the executable capture from v0.8.9 on the RGH module.
 
 ## Villager editor
 

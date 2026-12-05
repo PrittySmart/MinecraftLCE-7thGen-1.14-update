@@ -1,5 +1,5 @@
 #include "api.h"
-#if !defined(TU75_EDITOR_PLUGIN) && !defined(TU75_TEST_ATTACH)
+#ifdef TU75_USB_VILLAGE_PROBE
 #include "village_probe.h"
 #endif
 #ifdef TU75_EDITOR_PLUGIN
@@ -7,6 +7,7 @@
 #endif
 #if !defined(TU75_EDITOR_PLUGIN) || defined(TU75_COMBINED_PLUGIN)
 #include "villager.h"
+#include "village_generation.h"
 #define TU75_REPORT_PREFIX "tu75-villagers: "
 #define TU75_MODULE_LOG TU75_LOG_FILENAME
 #else
@@ -172,6 +173,8 @@ static bool on_minecraft_launch(HANDLE title, const ExecutionId *id)
 #if !defined(TU75_EDITOR_PLUGIN) && !defined(TU75_TEST_ATTACH)
     if (!probe_code_ready(title)) return false;
     tu75_report("Confirmed the loaded TU75 executable and its trade initializer.");
+#endif
+#ifdef TU75_USB_VILLAGE_PROBE
     const bool captured = tu75_capture_village_code(title, image->image_base, image->image_size);
 #endif
 #if !defined(TU75_EDITOR_PLUGIN) || defined(TU75_COMBINED_PLUGIN)
@@ -182,6 +185,9 @@ static bool on_minecraft_launch(HANDLE title, const ExecutionId *id)
     } else {
         tu75_report("Skipped TU75 villager workstations because the hooks could not be verified.");
     }
+    tu75_report(tu75_install_village_generation(title)
+        ? "Installed TU75 village meeting point and library generation."
+        : "Skipped TU75 village generation because the hooks could not be verified.");
 #endif
 #ifdef TU75_EDITOR_PLUGIN
     if (tu75_install_editor(title)) {
@@ -190,7 +196,7 @@ static bool on_minecraft_launch(HANDLE title, const ExecutionId *id)
         tu75_report("Skipped TU75 villager editor because the hook could not be verified.");
     }
 #endif
-#if !defined(TU75_EDITOR_PLUGIN) && !defined(TU75_TEST_ATTACH)
+#ifdef TU75_USB_VILLAGE_PROBE
     tu75_notify_village_probe(title, captured);
 #endif
     return true;
@@ -214,9 +220,12 @@ void plugin_main(HANDLE module)
 #ifdef TU75_EDITOR_PLUGIN
     xsdk_plugin_log_open("\\Device\\Harddisk0\\Partition1\\" TU75_MODULE_LOG);
     tu75_report("Armed for the next Minecraft launch.");
-#else
+#elif defined(TU75_USB_VILLAGE_PROBE)
     tu75_open_village_probe_log();
     tu75_report("v0.8.9 USB village probe is checking the running title.");
+#else
+    xsdk_plugin_log_open("\\Device\\Mass1\\" TU75_MODULE_LOG);
+    tu75_report("v0.9.0 TU75 village generation is checking the running title.");
 #endif
 
     const int64_t interval = -2500000; // 250 ms in NT's 100 ns units
