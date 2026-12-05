@@ -43,9 +43,9 @@ Load the mod before creating a world with **Generate Structures** enabled. A Cre
 
 ## Feed villagers to breed
 
-Keep two adult villagers close together. Hold bread, carrots, potatoes, or beetroot and press **LT** on each adult. Hearts show that the villager accepted your food. In Survival each adult accepts three bread or twelve of one crop per feeding. In Creative you can feed them without spending the held items. Use an empty hand to trade.
+Keep two adult villagers close together. Hold bread, carrots, potatoes, or beetroot in your main hand and press **LT** on each adult. Hearts show that the villager is ready to breed. Survival uses three bread or twelve of one crop per adult. Creative feeding keeps the held items. Food interactions skip trading, even when a villager is too young or the stack is too small. Use an empty hand to trade.
 
-Fed villagers can court and breed without beds or a village. TU75 handles their courtship, baby spawning, and cooldown. Check the log for `Installed TU75 villager feeding and bed-free breeding.`
+Fed villagers can court and breed without beds or a village. TU75 handles their courtship, baby spawning, and cooldown. The log records `Installed TU75 main-hand villager feeding interaction.` and `Installed TU75 bed-free villager breeding.` when both hooks are ready.
 
 The optional developer build flag `TU75_USB_VILLAGE_PROBE=ON` enables the executable capture from v0.8.9 on the RGH module.
 

@@ -189,9 +189,13 @@ static bool on_minecraft_launch(HANDLE title, const ExecutionId *id)
     tu75_report(tu75_install_village_generation(title)
         ? "Installed expanded TU75 village generation."
         : "Skipped TU75 village generation because the hooks could not be verified.");
-    tu75_report(workstations && tu75_install_food_breeding(title)
-        ? "Installed TU75 villager feeding and bed-free breeding."
-        : "Skipped TU75 villager feeding because the hooks could not be verified.");
+    const bool feeding = tu75_install_villager_feeding(title);
+    tu75_report(feeding ? "Installed TU75 main-hand villager feeding interaction."
+        : "Skipped TU75 villager feeding because the interaction could not be verified.");
+    if (feeding) {
+        tu75_report(tu75_install_food_breeding(title) ? "Installed TU75 bed-free villager breeding."
+            : "Skipped TU75 bed-free breeding. Food interactions are handled without spending food.");
+    }
 #endif
 #ifdef TU75_EDITOR_PLUGIN
     if (tu75_install_editor(title)) {
@@ -229,7 +233,7 @@ void plugin_main(HANDLE module)
     tu75_report("v0.8.9 USB village probe is checking the running title.");
 #else
     xsdk_plugin_log_open("\\Device\\Mass1\\" TU75_MODULE_LOG);
-    tu75_report("v0.9.1 TU75 village generation is checking the running title.");
+    tu75_report("v0.9.4 TU75 villager module is checking the running title.");
 #endif
 
     const int64_t interval = -2500000; // 250 ms in NT's 100 ns units

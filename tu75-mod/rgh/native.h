@@ -10,6 +10,7 @@ enum {
     IsTrading = 0x825ECE18,
     ItemStackItem = 0x823BA200,
     ItemId = 0x823BFAB0,
+    GetMainHand = 0x8241B550,
     ProfessionAccessor = 0x82C7EDF4,
     CareerAccessor = 0x82C7EDF8,
     TradesByProfession = 0x82C7EECC,
