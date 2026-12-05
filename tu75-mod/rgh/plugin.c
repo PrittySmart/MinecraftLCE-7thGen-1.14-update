@@ -186,7 +186,7 @@ static bool on_minecraft_launch(HANDLE title, const ExecutionId *id)
         tu75_report("Skipped TU75 villager workstations because the hooks could not be verified.");
     }
     tu75_report(tu75_install_village_generation(title)
-        ? "Installed TU75 village meeting point and library generation."
+        ? "Installed expanded TU75 village generation."
         : "Skipped TU75 village generation because the hooks could not be verified.");
 #endif
 #ifdef TU75_EDITOR_PLUGIN
@@ -225,7 +225,7 @@ void plugin_main(HANDLE module)
     tu75_report("v0.8.9 USB village probe is checking the running title.");
 #else
     xsdk_plugin_log_open("\\Device\\Mass1\\" TU75_MODULE_LOG);
-    tu75_report("v0.9.0 TU75 village generation is checking the running title.");
+    tu75_report("v0.9.1 TU75 village generation is checking the running title.");
 #endif
 
     const int64_t interval = -2500000; // 250 ms in NT's 100 ns units

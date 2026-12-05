@@ -29,7 +29,7 @@ Use an RGH console and your installed XBLA Minecraft with TU75 active. The bundl
 
 1. Extract the RGH ZIP to its own folder on the console. Keep `EnableTU75Villagers.xex` and `tu75_villagers_rgh.xex` together.
 2. Load `tu75_villagers_rgh.xex` in XBGuard's Module Explorer, or open `EnableTU75Villagers.xex` from Aurora's File Manager. When the launcher says **Armed**, close the message. Start Minecraft normally with TU75 enabled.
-3. Check `Usb1:\TU75Villagers.log` for `Installed TU75 village meeting point and library generation.` If you use the included launcher, its own log is next to `EnableTU75Villagers.xex`.
+3. Check `Usb1:\TU75Villagers.log` for `Installed expanded TU75 village generation.` If you use the included launcher, its own log is next to `EnableTU75Villagers.xex`.
 
 The module checks the running title ID, media ID, TU version, image layout and original instructions before applying the hooks. A world saved after generating patched careers and offers keeps those stock career and offer records.
 
@@ -37,9 +37,9 @@ The module targets kernel 17559. The hooks were verified to attach in Xenia agai
 
 ## Updated village generation
 
-Village centers generate with a paved, open well courtyard, torches, and hay bales. Libraries gain a carpet runner and ground-level bookshelves that count as librarian workstations. The stock crafting table remains available for cartographers.
+Village centers generate with an open, paved well courtyard. Small homes and longhouses get furnished interiors and beds. The expanded building set includes librarian and cartographer libraries, shepherd longhouses, butcher pens, smithies, and cleric chapels. The generator also adds hay bales and lights to single and double farms and rebuilds the base and cap of roadside lights.
 
-Load the mod before creating a world with **Generate Structures** enabled. A Creative Superflat world makes it easy to find and inspect a village. TU75 still chooses village locations, building footprints, and which buildings generate. The changes run when a village's chunks are first populated. Abandoned villages use their stock generation.
+Load the mod before creating a world with **Generate Structures** enabled. A Creative Superflat world makes it easy to find and inspect a village. TU75 chooses village locations, connects roads, and selects the building footprints. Its village palette adjusts compatible blocks by biome. The changes run when a village's chunks are first populated. Abandoned villages use their stock generation.
 
 The optional developer build flag `TU75_USB_VILLAGE_PROBE=ON` enables the executable capture from v0.8.9 on the RGH module.
 
