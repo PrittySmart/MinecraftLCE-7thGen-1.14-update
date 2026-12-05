@@ -4,14 +4,15 @@ This separate XBGuard module edits a selected villager's profession and trade of
 
 The standalone editor loads at `0x91550000`, below `ximecore.xex` on kernel 17559. The combined build includes the editor and workstations in one module at `0x91540000`. Reboot before replacing an editor from v0.6.2 or earlier.
 
-1. Extract the editor ZIP and load `tu75_villager_editor.xex` through XBGuard's Module Explorer.
-2. In your offline world, crouch with an empty hand and press **LT** on an adult villager. You can also hold a **golden hoe** and press **LT**. The editor supports nitwits as well as villagers with trades. Use **Previous** and **Next** to move between rows. The edit button shows the action for the selected row. Press **B** to close the editor and discard the draft.
-3. Select the **Mob Spawner x1 → Mob Spawner x1** row and choose **Add trade**. The spawner row is a placeholder inside the editor. Type `-` on an existing row to remove it.
-4. Choose **Finish** and **Save draft**, then repeat the editor interaction on the same villager to apply it. Stand up and interact with an empty hand to view the offers. Save your world to keep the edits.
+1. Load `tu75_villagers_combined.xex` from the combined ZIP or `tu75_villager_editor.xex` from the editor ZIP through XBGuard's Module Explorer.
+2. Put the items you want to offer in your hotbar or main inventory. Crouch and press **LT** on an adult villager in an offline world, or press **LT** while holding a golden hoe.
+3. Use **Previous** and **Next** to select an offer. Choose **Edit trade**, or select the **Mob Spawner x1 → Mob Spawner x1** placeholder and choose **Add trade**. Pick the **First cost**, optional **Second cost**, and **Result** from your inventory. Select **Use item**, set the quantity, and select **Done**. **Clear cost** makes the second cost empty.
+4. Open **Trade options** and select **Keep trade**. You can set **Max uses** in the same menu or select **Remove trade** for an existing offer. Use **Edit profession** on the first row to choose a profession by name.
+5. Choose **Finish** and **Save draft**, then repeat the editor interaction with the same player on the same villager to apply it. Keep the sampled items in their slots until you apply the draft. Stand up and interact with an empty hand to check the offers, then save your world.
 
-The Xbox keyboard accepts numeric TU75 item IDs, counts, and data values. Each row can contain up to two costs and one result. The selected villager's original item data and stock are retained for rows you leave alone. The list supports up to 12 offers. Close any open trade before using the editor.
+The picker copies the items, including their variants, durability and saved tags. It leaves the source stacks in your inventory. The list supports up to 12 offers and keeps the stock of rows you leave alone. **B** backs out of the current menu. Pressing **B** on the main editor screen discards the draft.
 
-To unload, close the editor and keyboard, save and exit Minecraft, then run `UnloadTU75Villagers.xex` in Aurora. Wait for the unload confirmation before replacing the module.
+To unload, close the editor, save and exit Minecraft, then run `UnloadTU75Villagers.xex` in Aurora. Wait for the unload confirmation before replacing the module.
 
 ## Preset format
 
@@ -37,4 +38,4 @@ The numbers on each `trade` row are the **first cost**, **second cost**, **resul
 
 Use `profession 5 0` alone to make the villager a nitwit and clear their offers. Use `profession 0 0` alone to generate the stock offers for a randomly selected career in profession group 0. The same format applies to groups 1–4. With custom trade rows, use a specific career or enter career 0 to select the first career in the group. Omit the profession line to keep the villager's current profession while replacing their offers.
 
-Check `Hdd1:\TU75VillagerEditor.log` for the standalone editor or `Hdd1:\TU75Villagers.log` for the combined module. Look for `Installed TU75 villager editor hook.` after launch, `The native editor frame callback is running.` once Minecraft starts drawing, and `Opened the Minecraft villager editor menu.` after interacting with a villager. If installation fails, the preceding message identifies which check failed. In-world testing and saving on physical RGH hardware are pending.
+Check `Hdd1:\TU75VillagerEditor.log` for the standalone editor or `Hdd1:\TU75Villagers.log` for the combined module. Look for `Installed TU75 villager editor hook.` after launch, `Opened the Minecraft villager editor menu.` after interacting with a villager, and `Applied villager edit.` after applying a draft.

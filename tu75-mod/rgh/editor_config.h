@@ -27,6 +27,5 @@ typedef struct {
 } EditorConfig;
 
 bool tu75_read_editor_config(const char *text, EditorConfig *config);
-bool tu75_read_career_spec(const char *text, int *profession, int *career);
 
 #endif

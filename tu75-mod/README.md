@@ -37,13 +37,13 @@ The module targets kernel 17559. The hooks were verified to attach in Xenia agai
 
 ## Villager editor
 
-The optional `tu75_villager_editor.xex` is in a separate ZIP on the draft release. It can run on its own or alongside this module. The editor ZIP includes a preset and instructions for applying it to a selected villager with a golden hoe.
+The optional `tu75_villager_editor.xex` is in a separate ZIP on the draft release. It can run on its own or alongside this module. The editor lets you pick trade items from your hotbar and inventory. The ZIP includes instructions and a sample preset.
 
 The combined ZIP has both features in `tu75_villagers_combined.xex`. To use it, reboot, then load that XEX through XBGuard as your sole villager module. The combined module writes workstation and editor messages to `Hdd1:\TU75Villagers.log`.
 
 ## Safe unload from Aurora
 
-Close the editor and any Xbox keyboard, save and leave your world, then exit Minecraft to Aurora. Run `UnloadTU75Villagers.xex` from Aurora's File Manager. Wait for the utility to report that the modules are unloaded. You can then load a new build through XBGuard.
+Close the editor, save and leave your world, then exit Minecraft to Aurora. Run `UnloadTU75Villagers.xex` from Aurora's File Manager. Wait for the utility to report that the modules are unloaded. You can then load a new build through XBGuard.
 
 This utility unloads v0.7.0 and newer builds once Minecraft has exited. XBGuard's force-unload command can crash a running game when it frees a callback. Reboot to clear older builds.
 

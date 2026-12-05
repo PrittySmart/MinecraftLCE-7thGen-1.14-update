@@ -21,8 +21,15 @@ enum {
     ItemId = 0x823BFAB0,
     GetMainHand = 0x8241B550,
     IsCrouching = 0x8233FA78,
+    PlayerInventory = 0x5F8,
+    InventoryVtable = 0x82043B64,
+    InventoryItems = 0x08,
+    InventorySize = 0x0C,
     ItemStackCount = 0x08,
+    ItemStackTag = 0x14,
     ItemStackData = 0x1C,
+    StackHoverName = 0x823D9248,
+    DestroyWideString = 0x82226D38,
     MakeStack = 0x823D2D90,
     DestroyStack = 0x823C8AE8,
     TakeStack = 0x82229340,
@@ -30,6 +37,7 @@ enum {
     MakeRecipe = 0x8246F8E8,
     GenerateOffers = 0x825FF318,
     ItemMaxStackSlot = 0x24,
+    TagCopySlot = 0x1C,
     GoldenHoe = 294,
     StackBytes = 68,
     RecipeBytes = 36,
@@ -46,9 +54,26 @@ typedef void (*Destroy)(void *object);
 typedef void (*SetTradingPlayer)(void *merchant, const GameSharedPtr *player);
 
 typedef struct {
+    union {
+        uint16_t small[8];
+        const uint16_t *heap;
+    } text;
+    unsigned length;
+    unsigned capacity;
+} GameWideString;
+
+_Static_assert(sizeof(GameWideString) == 24, "TU75 wide string layout");
+
+typedef struct {
+    GameSharedPtr item;
+    const void *tag;
+} InventoryIdentity;
+
+typedef struct {
     HANDLE title;
     const void *level;
     int entity_id;
+    int player_id;
     size_t uuid_length;
     uint16_t uuid[MaxUuidChars];
     int profession;
@@ -56,6 +81,8 @@ typedef struct {
     const MerchantOffers *offers;
     size_t offer_count;
     const void *recipes[Tu75EditorMaxTrades];
+    // The server rechecks these identities using live inventory pointers when applying a draft.
+    InventoryIdentity inventory[EditorInventorySlots];
     EditorDraft draft;
 } EditorSession;
 
@@ -91,7 +118,47 @@ static bool load_config(EditorConfig *config)
     return false;
 }
 
-static bool build_stack(const EditorStack *spec, GameSharedPtr *out)
+static void *stack_item(const void *stack)
+{
+    return ((void *(*)(const void *))(uintptr_t)ItemStackItem)(stack);
+}
+
+static int item_stack_limit(void *item)
+{
+    const uintptr_t *vtable = *(const uintptr_t *const *)item;
+    return ((int (*)(void *))vtable[ItemMaxStackSlot / sizeof(*vtable)])(item);
+}
+
+static const GameSharedPtr *inventory_items(const void *player)
+{
+    const void *inventory = pointer_at(player, PlayerInventory);
+    if (!inventory || (uintptr_t)pointer_at(inventory, 0) != InventoryVtable ||
+        int_at(inventory, InventorySize) != EditorInventorySlots) return NULL;
+    return pointer_at(inventory, InventoryItems);
+}
+
+static EditorStack describe_stack(const GameSharedPtr *stack)
+{
+    if (!stack->object) return (EditorStack){0};
+    const void *item = stack_item(stack->object);
+    const int id = ((int (*)(const void *))(uintptr_t)ItemId)(item);
+    if (id <= 0 || int_at(stack->object, ItemStackCount) <= 0) return (EditorStack){0};
+    return (EditorStack){id, int_at(stack->object, ItemStackCount), int_at(stack->object, ItemStackData)};
+}
+
+static void describe_name(const void *stack, uint16_t label[EditorItemNameChars])
+{
+    GameWideString name;
+    ((void (*)(GameWideString *, const void *))(uintptr_t)StackHoverName)(&name, stack);
+    const uint16_t *text = name.capacity < 8 ? name.text.small : name.text.heap;
+    unsigned length = name.length < EditorItemNameChars ? name.length : EditorItemNameChars - 1;
+    if (length && text[length - 1] >= 0xD800 && text[length - 1] <= 0xDBFF) --length;
+    for (unsigned i = 0; i < length; ++i) label[i] = text[i] < 32 ? ' ' : text[i];
+    label[length] = 0;
+    ((void (*)(GameWideString *))(uintptr_t)DestroyWideString)(&name);
+}
+
+static bool build_stack(const EditorStack *spec, GameSharedPtr *out, const void *sample)
 {
     if (spec->id == 0) {
         const GameSharedPtr *empty = (const GameSharedPtr *)(uintptr_t)EmptyStack;
@@ -100,58 +167,76 @@ static bool build_stack(const EditorStack *spec, GameSharedPtr *out)
     }
 
     const GetItem by_id = (GetItem)(uintptr_t)ItemById;
-    void *item = by_id(spec->id);
+    void *item = sample ? stack_item(sample) : by_id(spec->id);
     if (!item || item == by_id(0)) return false;
-    const uintptr_t *vtable = *(const uintptr_t *const *)item;
-    const int max_stack = ((int (*)(void *))vtable[ItemMaxStackSlot / sizeof(*vtable)])(item);
-    if (spec->count > max_stack) return false;
+    if (spec->count < 1 || spec->count > item_stack_limit(item)) return false;
 
     void *stack = ((Allocate)(uintptr_t)GameAllocate)(StackBytes);
     if (!stack) return false;
     ((void (*)(void *, void *, int, int))(uintptr_t)MakeStack)(stack, item, spec->count, spec->data);
+    const void *tag = sample ? pointer_at(sample, ItemStackTag) : NULL;
+    if (tag) {
+        const uintptr_t *vtable = *(const uintptr_t *const *)tag;
+        void *copy = ((void *(*)(const void *))vtable[TagCopySlot / sizeof(*vtable)])(tag);
+        *(void **)((uint8_t *)stack + ItemStackTag) = copy;
+        if (!copy) goto failed;
+    }
     ((void (*)(GameSharedPtr *, void *))(uintptr_t)TakeStack)(out, stack);
     if (out->control) return true;
 
+failed:
     ((Destroy)(uintptr_t)DestroyStack)(stack);
     ((Destroy)(uintptr_t)GameFree)(stack);
     out->object = NULL;
     return false;
 }
 
-static void *build_recipe(const EditorTrade *trade)
+static bool build_trade_stack(const EditorStack *spec, GameSharedPtr *out, const GameSharedPtr *original,
+    unsigned slot, const GameSharedPtr *inventory)
 {
-    GameSharedPtr buy = {0};
-    GameSharedPtr extra = {0};
-    GameSharedPtr sell = {0};
-    if (build_stack(&trade->buy, &buy) && build_stack(&trade->extra, &extra) && build_stack(&trade->sell, &sell)) {
-        void *recipe = ((Allocate)(uintptr_t)GameAllocate)(RecipeBytes);
-        if (recipe) {
-            // The stock constructor takes these three shared pointers by value.
-            ((void (*)(void *, GameSharedPtr *, GameSharedPtr *, GameSharedPtr *, int, int))(uintptr_t)MakeRecipe)(
-                recipe, &buy, &extra, &sell, 0, trade->uses);
-            return recipe;
-        }
+    if (slot) {
+        if (!inventory || slot > EditorInventorySlots) return false;
+        const GameSharedPtr *current = &inventory[slot - 1];
+        const InventoryIdentity *expected = &session.inventory[slot - 1];
+        if (!current->object || current->object != expected->item.object || current->control != expected->item.control ||
+            pointer_at(current->object, ItemStackTag) != expected->tag) return false;
+        const EditorStack actual = describe_stack(current);
+        return actual.id == spec->id && actual.data == spec->data && build_stack(spec, out, current->object);
     }
-    tu75_release_shared(buy);
-    tu75_release_shared(extra);
-    tu75_release_shared(sell);
+    if (original && spec->id) {
+        tu75_retain_shared(out, original);
+        return out->object != NULL;
+    }
+    return build_stack(spec, out, NULL);
+}
+
+static void *build_recipe(const EditorTrade *trade, const EditorTradeSource *source, const GameSharedPtr *inventory)
+{
+    const GameSharedPtr *original = source && source->original >= 0 ? session.recipes[source->original] : NULL;
+    const EditorStack *const specs[] = {&trade->buy, &trade->extra, &trade->sell};
+    GameSharedPtr stacks[EditorTradeSlots] = {0};
+    for (size_t i = 0; i < EditorTradeSlots; ++i) {
+        if (!build_trade_stack(specs[i], &stacks[i], original ? &original[i] : NULL,
+                source ? source->slots[i] : 0, inventory)) goto failed;
+    }
+    void *recipe = ((Allocate)(uintptr_t)GameAllocate)(RecipeBytes);
+    if (recipe) {
+        // The stock constructor takes these three shared pointers by value.
+        const bool unchanged = original && !source->changed;
+        const int used = unchanged ? int_at(original, OfferUses) : 0;
+        const int limit = unchanged ? int_at(original, OfferMaxUses) : trade->uses;
+        ((void (*)(void *, GameSharedPtr *, GameSharedPtr *, GameSharedPtr *, int, int))(uintptr_t)MakeRecipe)(
+            recipe, &stacks[0], &stacks[1], &stacks[2], used, limit);
+        if (original) ((uint8_t *)recipe)[OfferRewardsXp] = ((const uint8_t *)original)[OfferRewardsXp];
+        return recipe;
+    }
+failed:
+    for (size_t i = 0; i < EditorTradeSlots; ++i) tu75_release_shared(stacks[i]);
     return NULL;
 }
 
-static void *copy_recipe(const void *source)
-{
-    void *recipe = ((Allocate)(uintptr_t)GameAllocate)(RecipeBytes);
-    if (!recipe) return NULL;
-    const GameSharedPtr *original = source;
-    GameSharedPtr stacks[3] = {0};
-    for (size_t i = 0; i < 3; ++i) tu75_retain_shared(&stacks[i], &original[i]);
-    ((void (*)(void *, GameSharedPtr *, GameSharedPtr *, GameSharedPtr *, int, int))(uintptr_t)MakeRecipe)(
-        recipe, &stacks[0], &stacks[1], &stacks[2], int_at(source, OfferUses), int_at(source, OfferMaxUses));
-    ((uint8_t *)recipe)[OfferRewardsXp] = ((const uint8_t *)source)[OfferRewardsXp];
-    return recipe;
-}
-
-static MerchantOffers *build_offers(const EditorConfig *config, const EditorSession *source)
+static MerchantOffers *build_offers(const EditorConfig *config, const EditorTradeSource *sources,
+    const GameSharedPtr *inventory)
 {
     const Allocate allocate = (Allocate)(uintptr_t)GameAllocate;
     MerchantOffers *offers = allocate(sizeof(*offers));
@@ -167,8 +252,7 @@ static MerchantOffers *build_offers(const EditorConfig *config, const EditorSess
     }
     offers->capacity += config->trade_count;
     for (size_t i = 0; i < config->trade_count; ++i) {
-        int original = source ? source->draft.original_rows[i] : -1;
-        void *recipe = original >= 0 ? copy_recipe(source->recipes[original]) : build_recipe(&config->trades[i]);
+        void *recipe = build_recipe(&config->trades[i], sources ? &sources[i] : NULL, inventory);
         if (!recipe) {
             tu75_destroy_offers(offers);
             return NULL;
@@ -202,7 +286,7 @@ static bool apply_edit(void *villager, const EditorConfig *config)
     if (career < 1) career = 1;
     const int levels = tu75_career_levels(profession, career);
     if (!levels) return false;
-    MerchantOffers *offers = build_offers(config, NULL);
+    MerchantOffers *offers = build_offers(config, NULL, NULL);
     if (!offers) return false;
     if (!tu75_set_career(villager, raw, career)) {
         tu75_destroy_offers(offers);
@@ -230,16 +314,27 @@ static size_t count_offers(const MerchantOffers *offers)
     return offers && offers->first ? (size_t)(offers->last - offers->first) : 0;
 }
 
-static EditorStack describe_stack(const GameSharedPtr *stack)
+static void capture_inventory(const void *player)
 {
-    if (!stack->object) return (EditorStack){0, 0, 0};
-    const void *item = ((void *(*)(void *))(uintptr_t)ItemStackItem)(stack->object);
-    const int id = ((int (*)(const void *))(uintptr_t)ItemId)(item);
-    if (id <= 0) return (EditorStack){0, 0, 0};
-    return (EditorStack){id, int_at(stack->object, ItemStackCount), int_at(stack->object, ItemStackData)};
+    const GameSharedPtr *items = inventory_items(player);
+    for (size_t i = 0; i < EditorInventorySlots; ++i) {
+        EditorInventoryItem *entry = &session.draft.inventory[i];
+        entry->stack = items ? describe_stack(&items[i]) : (EditorStack){0};
+        entry->name[0] = 0;
+        entry->limit = 0;
+        if (!entry->stack.id) continue;
+        const int limit = item_stack_limit(stack_item(items[i].object));
+        if (limit < 1) {
+            entry->stack.id = 0;
+            continue;
+        }
+        entry->limit = limit <= 64 ? (unsigned)limit : 64;
+        session.inventory[i] = (InventoryIdentity){items[i], pointer_at(items[i].object, ItemStackTag)};
+        describe_name(items[i].object, entry->name);
+    }
 }
 
-static bool capture_session(void *villager)
+static bool capture_session(void *villager, const void *player)
 {
     size_t length = 0;
     const uint16_t *uuid = entity_uuid(villager, &length);
@@ -252,6 +347,7 @@ static bool capture_session(void *villager)
     session.title = *XexExecutableModuleHandle;
     session.level = pointer_at(villager, EntityLevel);
     session.entity_id = int_at(villager, EntityRuntimeId);
+    session.player_id = int_at(player, EntityRuntimeId);
     session.uuid_length = uuid ? length : 0;
     for (size_t i = 0; i < session.uuid_length; ++i) session.uuid[i] = uuid[i];
     session.profession = profession;
@@ -269,12 +365,18 @@ static bool capture_session(void *villager)
         const GameSharedPtr *recipe = offers->first[i];
         if (!recipe) return false;
         session.recipes[i] = recipe;
-        session.draft.original_rows[i] = (int)i;
-        config->trades[i].buy = describe_stack(&recipe[0]);
-        config->trades[i].extra = describe_stack(&recipe[1]);
-        config->trades[i].sell = describe_stack(&recipe[2]);
-        config->trades[i].uses = int_at(recipe, OfferMaxUses);
+        session.draft.sources[i] = (EditorTradeSource){.original = (int)i};
+        EditorTrade *trade = &config->trades[i];
+        EditorStack *const stacks[] = {&trade->buy, &trade->extra, &trade->sell};
+        trade->uses = int_at(recipe, OfferMaxUses);
+        for (size_t slot = 0; slot < EditorTradeSlots; ++slot) {
+            uint16_t *name = session.draft.original_names[i][slot];
+            name[0] = 0;
+            *stacks[slot] = describe_stack(&recipe[slot]);
+            if (stacks[slot]->id) describe_name(recipe[slot].object, name);
+        }
     }
+    capture_inventory(player);
     return true;
 }
 
@@ -292,7 +394,7 @@ static bool same_villager(const void *villager)
     return true;
 }
 
-static bool apply_draft(void *villager)
+static bool apply_draft(void *villager, const void *player)
 {
     if (session.draft.use_preset) {
         EditorConfig config;
@@ -314,7 +416,7 @@ static bool apply_draft(void *villager)
     if (!session.draft.offers_changed && !config->trade_count && career == 0) return apply_edit(villager, config);
     MerchantOffers *replacement = NULL;
     if (session.draft.offers_changed && config->profession != Nitwit) {
-        replacement = build_offers(config, &session);
+        replacement = build_offers(config, session.draft.sources, inventory_items(player));
         if (!replacement) return false;
     }
     if (!tu75_set_career(villager, raw, career)) {
@@ -352,20 +454,22 @@ void tu75_tick_editor(void *ui)
     if (result != EditorRunning) atomic_store(&editor_state, result == EditorSaved ? Pending : Idle);
 }
 
-static void use_editor(void *villager)
+static void use_editor(void *villager, const void *player)
 {
     int phase = Idle;
     if (atomic_compare_exchange_strong(&editor_state, &phase, Capturing)) {
-        bool captured = capture_session(villager);
+        bool captured = capture_session(villager, player);
         tu75_report(captured ? "Selected a villager for editing." : "Couldn't read this villager's trades.");
         atomic_store(&editor_state, captured ? Ready : Idle);
-    } else if (phase == Pending && atomic_compare_exchange_strong(&editor_state, &phase, Applying)) {
+    } else if (phase == Pending && session.player_id == int_at(player, EntityRuntimeId) &&
+            atomic_compare_exchange_strong(&editor_state, &phase, Applying)) {
         if (same_villager(villager)) {
-            tu75_report(apply_draft(villager) ? "Applied villager edit." : "Couldn't apply the villager edit. Check the preset or reopen the editor.");
+            tu75_report(apply_draft(villager, player) ? "Applied villager edit."
+                : "Couldn't apply the villager edit. Check the preset or reopen the editor with the items still in their slots.");
             atomic_store(&editor_state, Idle);
         } else {
             // Starting work on another villager replaces the previous draft.
-            atomic_store(&editor_state, capture_session(villager) ? Ready : Idle);
+            atomic_store(&editor_state, capture_session(villager, player) ? Ready : Idle);
         }
     }
 }
@@ -395,7 +499,7 @@ bool tu75_try_editor(void *villager, void *player, const void *item)
     if (!edit_requested || ((bool (*)(void *))(uintptr_t)IsBaby)(villager)) return false;
 
     if (server) {
-        if (tu75_villager_is_nitwit(villager) || !tu75_villager_is_trading(villager)) use_editor(villager);
+        if (tu75_villager_is_nitwit(villager) || !tu75_villager_is_trading(villager)) use_editor(villager, player);
         else tu75_report("Close this villager's active trade before editing.");
     }
     return true;
@@ -437,6 +541,17 @@ bool tu75_install_editor(HANDLE title)
     static const uint32_t is_trading[] = {0x7D8802A6, 0x9181FFF8, 0xFBE1FFF0, 0x9421FF90};
     static const uint32_t main_hand[] = {0x81640000, 0x3D4082C7, 0x7C7F1B78, 0x812B052C, 0x80AAB240};
     static const uint32_t crouching[] = {0x80C7000C, 0x54C3FFFE, 0x4E800020, 0x38600000};
+    static const uint32_t inventory[] = {0x806405F8, 0x4BF016B1};
+    static const uint32_t inventory_items_read[] = {0x81790008, 0x3BC00000, 0x3B800000, 0x7D7B5A14};
+    static const uint32_t stack_name[] = {0x7D8802A6, 0x487B5421, 0x9421FF00};
+    static const uint32_t destroy_name[] = {0x81630014, 0x7C7F1B78, 0x2B0B0008};
+    static const uint32_t copy_tag[] = {0x81630000, 0x814B001C, 0x7D4903A6, 0x4E800421};
+    if (!tu75_matches(0x824C28C4, inventory, 2) || !tu75_matches(0x823CD3D4, inventory_items_read, 4) ||
+        !tu75_matches(StackHoverName, stack_name, 3) || !tu75_matches(DestroyWideString + 0x10, destroy_name, 3) ||
+        !tu75_matches(0x823D2E50, copy_tag, 4)) {
+        tu75_report("The editor's inventory or item name functions differ from stock TU75.");
+        return false;
+    }
     if (!tu75_matches(HandledInteraction, handled, sizeof handled / sizeof handled[0]) ||
         !tu75_matches(SetTradingPlayerCall - 12, trade_call, sizeof trade_call / sizeof trade_call[0]) ||
         !tu75_matches(IsCrouching + 0x24, crouching, sizeof crouching / sizeof crouching[0]) ||

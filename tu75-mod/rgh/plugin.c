@@ -1,7 +1,6 @@
 #include "api.h"
 #ifdef TU75_EDITOR_PLUGIN
 #include "editor.h"
-#include "editor_ui.h"
 #endif
 #if !defined(TU75_EDITOR_PLUGIN) || defined(TU75_COMBINED_PLUGIN)
 #include "villager.h"
@@ -189,14 +188,8 @@ void plugin_main(HANDLE module)
             // The unload utility runs as a separate title after Minecraft exits.
             // At that point the old game code and its scene callbacks are gone.
             if (id && id->title_id == Tu75UnloadTitle) {
-#ifdef TU75_EDITOR_PLUGIN
-                if (tu75_editor_keyboard_idle()) {
-#endif
-                    tu75_report("Safe unload requested after leaving Minecraft.");
-                    return;
-#ifdef TU75_EDITOR_PLUGIN
-                }
-#endif
+                tu75_report("Safe unload requested after leaving Minecraft.");
+                return;
             } else {
                 handled = on_minecraft_launch(title, id);
             }

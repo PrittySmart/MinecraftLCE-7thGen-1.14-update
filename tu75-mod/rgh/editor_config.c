@@ -46,13 +46,6 @@ static bool read_stack(const char **text, EditorStack *stack, bool optional)
     return stack->count >= 1 && stack->count <= 64;
 }
 
-bool tu75_read_career_spec(const char *text, int *profession, int *career)
-{
-    static const int careers[] = {4, 2, 1, 3, 2, 0};
-    return read_number(&text, profession) && read_number(&text, career) &&
-        *profession <= 5 && *career <= careers[*profession] && !*skip_space(text);
-}
-
 bool tu75_read_editor_config(const char *text, EditorConfig *config)
 {
     config->profession = Tu75EditorKeepProfession;
