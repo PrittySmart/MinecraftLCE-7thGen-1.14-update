@@ -109,10 +109,13 @@ static void describe_row(WideText *text, const EditorDraft *draft, size_t index)
         const EditorTradeSource *source = &draft->sources[index - 1];
         append_number(text, (unsigned)index);
         append_text(text, u". ");
-        append_stack(text, &row->buy, stack_name(draft, source, FirstCost));
-        if (row->extra.id) {
-            append_text(text, u" + ");
-            append_stack(text, &row->extra, stack_name(draft, source, SecondCost));
+        if (source->free) append_text(text, u"Free");
+        else {
+            append_stack(text, &row->buy, stack_name(draft, source, FirstCost));
+            if (row->extra.id) {
+                append_text(text, u" + ");
+                append_stack(text, &row->extra, stack_name(draft, source, SecondCost));
+            }
         }
         append_text(text, u" -> ");
         append_stack(text, &row->sell, stack_name(draft, source, Result));
@@ -171,6 +174,7 @@ static void pick_trade_stack(const EditorDraft *draft, int amount)
     if (edit.cursor) {
         stack = draft->inventory[edit.cursor - 1].stack;
         stack.count = amount;
+        if (edit.field != Result) edit.source.free = false;
     }
     EditorStack *current = edited_stack();
     if (edit.source.slots[edit.field] != edit.cursor || current->count != stack.count || current->id != stack.id) {
@@ -178,6 +182,17 @@ static void pick_trade_stack(const EditorDraft *draft, int amount)
         edit.source.slots[edit.field] = (uint8_t)edit.cursor;
         edit.source.changed = true;
     }
+    edit.page = TradeFields;
+}
+
+static void make_trade_free(void)
+{
+    edit.source.changed |= !edit.source.free;
+    edit.source.free = true;
+    edit.trade.buy = (EditorStack){0};
+    edit.trade.extra = (EditorStack){0};
+    edit.source.slots[FirstCost] = 0;
+    edit.source.slots[SecondCost] = 0;
     edit.page = TradeFields;
 }
 
@@ -201,8 +216,11 @@ static void begin_inventory(const EditorDraft *draft, unsigned field)
 
 static void inventory_menu(void *ui, const EditorDraft *draft)
 {
-    static const uint16_t *const empty_buttons[] = {u"Back"};
-    const uint16_t *const buttons[] = {u"Previous", u"Next", edit.cursor ? u"Use item" : u"Clear cost", u"Back"};
+    const bool can_make_free = edit.field == FirstCost && draft->can_make_free;
+    const uint16_t *const empty_buttons[] = {can_make_free ? u"Make free" : u"Back", u"Back"};
+    const uint16_t *const buttons[] = {
+        u"Previous", u"Next", edit.cursor ? u"Use item" : u"Clear cost", can_make_free ? u"Make free" : u"Back",
+    };
     const bool empty = !edit.cursor && edit.field != SecondCost;
     uint16_t screen[Tu75MenuTextChars];
     screen[0] = 0;
@@ -220,9 +238,11 @@ static void inventory_menu(void *ui, const EditorDraft *draft)
 
     uint32_t choice;
     const EditorMenuResult result = tu75_editor_menu(ui, field_names[edit.field], screen,
-        empty ? empty_buttons : buttons, empty ? 1 : 4, empty ? 0 : 2, &choice);
+        empty ? empty_buttons : buttons, empty ? 1 + can_make_free : 4, empty ? 0 : 2, &choice);
     if (result == MenuWaiting) return;
-    if (result == MenuCancelled || empty || choice == 3) edit.page = TradeFields;
+    if (result == MenuCancelled) edit.page = TradeFields;
+    else if (can_make_free && choice == (empty ? 0 : 3)) make_trade_free();
+    else if (empty || choice == 3) edit.page = TradeFields;
     else if (choice < 2) edit.cursor = next_inventory_slot(draft, edit.cursor, choice == 0 ? -1 : 1);
     else if (!edit.cursor || draft->inventory[edit.cursor - 1].limit == 1) pick_trade_stack(draft, 1);
     else {
@@ -278,10 +298,12 @@ static void trade_fields_menu(void *ui, const EditorDraft *draft)
     for (unsigned field = 0; field < EditorTradeSlots; ++field) {
         append_text(&text, field_names[field]);
         append_text(&text, u": ");
-        append_stack(&text, stacks[field], stack_name(draft, &edit.source, field));
+        if (field == FirstCost && edit.source.free) append_text(&text, u"Free");
+        else append_stack(&text, stacks[field], stack_name(draft, &edit.source, field));
         append_char(&text, '\n');
     }
-    const unsigned focus = !edit.trade.buy.id ? FirstCost : !edit.trade.sell.id ? Result : 3;
+    const bool has_price = edit.trade.buy.id || edit.source.free;
+    const unsigned focus = !has_price ? FirstCost : !edit.trade.sell.id ? Result : 3;
     const bool adding = edit.selected > draft->config.trade_count;
     uint32_t choice;
     const EditorMenuResult result = tu75_editor_menu(ui, adding ? u"Add trade" : u"Edit trade",
@@ -296,9 +318,11 @@ static void trade_fields_menu(void *ui, const EditorDraft *draft)
 static void trade_options_menu(void *ui, EditorDraft *draft)
 {
     const bool adding = edit.selected > draft->config.trade_count;
-    const bool complete = edit.trade.buy.id && edit.trade.sell.id;
+    const bool has_price = edit.trade.buy.id || edit.source.free;
+    const bool complete = has_price && edit.trade.sell.id;
     const uint16_t *const buttons[] = {
-        complete ? u"Keep trade" : u"Set cost and result", u"Max uses", adding ? u"Back" : u"Remove trade", u"Back",
+        complete ? u"Keep trade" : has_price ? u"Set result" : u"Set cost and result",
+        u"Max uses", adding ? u"Back" : u"Remove trade", u"Back",
     };
     uint16_t screen[Tu75MenuTextChars];
     screen[0] = 0;

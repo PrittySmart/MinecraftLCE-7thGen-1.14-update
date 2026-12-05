@@ -90,6 +90,7 @@ typedef struct {
 enum { Idle, Capturing, Ready, Editing, Pending, Applying };
 static _Atomic int editor_state;
 static _Atomic HANDLE editor_title;
+static _Atomic HANDLE free_trade_title;
 static _Atomic HANDLE observed_title;
 static EditorSession session;
 
@@ -358,6 +359,7 @@ static bool capture_session(void *villager, const void *player)
     session.draft.changed = false;
     session.draft.offers_changed = false;
     session.draft.use_preset = false;
+    session.draft.can_make_free = atomic_load(&free_trade_title) == session.title;
     EditorConfig *config = &session.draft.config;
     config->profession = profession % ProfessionCount;
     config->career = config->profession == Nitwit ? 0 : career;
@@ -376,6 +378,7 @@ static bool capture_session(void *villager, const void *player)
             *stacks[slot] = describe_stack(&recipe[slot]);
             if (stacks[slot]->id) describe_name(recipe[slot].object, name);
         }
+        session.draft.sources[i].free = !trade->buy.id && !trade->extra.id && trade->sell.id;
     }
     capture_inventory(player);
     return true;
@@ -524,6 +527,39 @@ static uintptr_t editor_interaction(const void *item, void *villager, const void
 }
 #endif
 
+static bool install_free_trades(HANDLE title)
+{
+    enum { BranchWord = 3 };
+    static const struct {
+        uintptr_t branch;
+        uint32_t stock[5];
+        uint32_t patched;
+    } checks[] = {
+        // The server and client each reject an empty first cost before checking the counts.
+        {0x82963AE0, {0x4BA60605, 0x5469063E, 0x2B090000, 0x409A01EC, 0x80610060}, 0x60000000},
+        {0x82822654, {0x4BBA1A91, 0x5469063E, 0x2B090000, 0x409A01DC, 0x80610058}, 0x60000000},
+        // Draw the trade prompt when the first cost and number of matches are both zero.
+        {0x828201E8, {0x4BBA6D3D, 0x7C7F1B78, 0x2F030000, 0x4099004C, 0x806100C8}, 0x4198004C},
+    };
+    const size_t count = sizeof checks / sizeof checks[0];
+    for (size_t i = 0; i < count; ++i) {
+        if (!tu75_matches(checks[i].branch - BranchWord * sizeof(uint32_t), checks[i].stock, 5)) return false;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        if (*XexExecutableModuleHandle != title) return false;
+        tu75_write_instruction(checks[i].branch, checks[i].patched);
+        if (tu75_matches(checks[i].branch, &checks[i].patched, 1)) continue;
+        for (size_t done = i; done > 0 && *XexExecutableModuleHandle == title; --done) {
+            const size_t previous = done - 1;
+            if (tu75_matches(checks[previous].branch, &checks[previous].patched, 1)) {
+                tu75_write_instruction(checks[previous].branch, checks[previous].stock[BranchWord]);
+            }
+        }
+        return false;
+    }
+    return true;
+}
+
 bool tu75_install_editor(HANDLE title)
 {
 #ifndef TU75_COMBINED_PLUGIN
@@ -615,6 +651,10 @@ bool tu75_install_editor(HANDLE title)
     tu75_write_instruction(SelectInteraction, branch);
     if (!tu75_matches(SelectInteraction, &branch, 1)) return false;
 #endif
+    const bool free_trades = install_free_trades(title);
+    atomic_store(&free_trade_title, free_trades ? title : 0);
+    tu75_report(free_trades ? "Enabled free villager trades."
+        : "Free trades are unavailable because the stock trade checks differ from TU75.");
     atomic_store(&editor_title, title);
     return true;
 }

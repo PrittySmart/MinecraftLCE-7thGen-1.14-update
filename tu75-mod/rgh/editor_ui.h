@@ -17,6 +17,7 @@ typedef struct {
     // Zero keeps the original stack. An inventory slot is stored as slot + 1.
     uint8_t slots[EditorTradeSlots];
     bool changed;
+    bool free;
 } EditorTradeSource;
 
 typedef struct {
@@ -27,6 +28,7 @@ typedef struct {
     bool changed;
     bool offers_changed;
     bool use_preset;
+    bool can_make_free;
 } EditorDraft;
 
 typedef enum { EditorRunning, EditorSaved, EditorDiscarded } EditorUiResult;

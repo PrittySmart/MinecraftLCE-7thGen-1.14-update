@@ -12,6 +12,8 @@ The standalone editor loads at `0x91550000`, below `ximecore.xex` on kernel 1755
 
 The picker copies the items, including their variants, durability and saved tags. It leaves the source stacks in your inventory. The list supports up to 12 offers and keeps the stock of rows you leave alone. **B** backs out of the current menu. Pressing **B** on the main editor screen discards the draft.
 
+For a free offer, open **First cost** and select **Make free**. This clears both costs. Choose the result and save and apply the draft as usual. Players can claim the offer in the normal trading menu with an empty inventory, including in Survival. Each claim counts toward the offer's **Max uses**.
+
 To unload, close the editor, save and exit Minecraft, then run `UnloadTU75Villagers.xex` in Aurora. Wait for the unload confirmation before replacing the module.
 
 ## Preset format
