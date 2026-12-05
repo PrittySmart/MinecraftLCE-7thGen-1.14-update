@@ -3,11 +3,11 @@
 #include "native.h"
 
 enum {
-    // ConsoleUIController::tick calls the common UI tick in TU75 XBLA.
-    CommonTickCall = 0x82754628,
-    CommonTick = 0x82752430,
-    // The end of .text is 0x82C0BB2C. XEX code pages include the alignment padding.
-    TickBranchStub = 0x82C0BB40,
+    RendererPresentSlot = 0x820F1478,
+    StockPresent = 0x82A1B660,
+    MainFramePresentReturn = 0x82832310,
+    ConsoleUi = 0x82C82D00,
+    ConsoleUiVtable = 0x820ADF2C,
     NavigateToScene = 0x8274C1F0,
     MakeUiString = 0x82803348,
     InitButton = 0x82741468,
@@ -166,31 +166,51 @@ EditorMenuResult tu75_editor_menu(void *ui, const uint16_t *heading, const uint1
     return MenuWaiting;
 }
 
-static void editor_menu_tick(void *ui)
+static void present_editor_frame(void *renderer)
 {
-    ((void (*)(void *))(uintptr_t)CommonTick)(ui);
+    const uintptr_t caller = (uintptr_t)__builtin_return_address(0);
+    ((void (*)(void *))(uintptr_t)StockPresent)(renderer);
+    // Only the main game frame owns the Minecraft UI. Other uses of the
+    // renderer, such as loading screens, keep their stock behavior.
+    if (caller != MainFramePresentReturn) return;
+    void *const ui = (void *)(uintptr_t)ConsoleUi;
+    if (*(const uintptr_t *)ui != ConsoleUiVtable) return;
+    static HANDLE reported_title;
+    const HANDLE title = *XexExecutableModuleHandle;
+    if (title && reported_title != title) {
+        reported_title = title;
+        tu75_report("The native editor frame callback is running.");
+    }
     tu75_tick_editor(ui);
 }
 
 bool tu75_install_editor_menu(HANDLE title)
 {
-    static const uint32_t tick_call[] = {0x7C7E1B78, 0x4BFFDE09, 0x3D6082C8, 0x3B400000};
+    static const uint32_t present_call[] = {0x80714D40, 0x81230000, 0x81090034, 0x7D0903A6, 0x4E800421};
+    static const uint32_t present_slot[] = {StockPresent};
     static const uint32_t scene_case[] = {0x827D2268};
     static const uint32_t scene_init[] = {0x7D8802A6, 0x48383CED, 0x9421FB20, 0x7CBF2B78};
     static const uint32_t navigate[] = {0x7D8802A6, 0x48442471, 0x9421FF30};
-    if (!tu75_matches(CommonTickCall - 4, tick_call, 4) ||
-        !tu75_matches(0x827D1994, scene_case, 1) || !tu75_matches(0x8280A970, scene_init, 4) ||
-        !tu75_matches(NavigateToScene, navigate, 3) || *XexExecutableModuleHandle != title) return false;
-
-    const uint32_t hook = (uintptr_t)editor_menu_tick;
-    const uint32_t stub[] = {
-        0x3D800000 | (hook >> 16),    // lis r12, high half
-        0x618C0000 | (hook & 0xFFFF), // ori r12, r12, low half
-        0x7D8903A6,                 // mtctr r12
-        0x4E800420,                 // bctr, preserving the frame's return address
-    };
-    const uint32_t branch = tu75_branch(CommonTickCall, TickBranchStub, true);
-    if (!tu75_write_trampoline(title, TickBranchStub, stub, sizeof stub / sizeof stub[0])) return false;
-    tu75_write_instruction(CommonTickCall, branch);
-    return tu75_matches(CommonTickCall, &branch, 1);
+    if (!tu75_matches(0x827D1994, scene_case, 1)) {
+        tu75_report("Editor menu check failed at the Minecraft scene table (0x827D1994).");
+        return false;
+    }
+    if (!tu75_matches(0x8280A970, scene_init, 4) || !tu75_matches(NavigateToScene, navigate, 3)) {
+        tu75_report("Editor menu check failed at the Minecraft scene functions.");
+        return false;
+    }
+    if (!tu75_matches(MainFramePresentReturn - sizeof present_call, present_call,
+            sizeof present_call / sizeof present_call[0]) ||
+        !tu75_matches(RendererPresentSlot, present_slot, 1) || *XexExecutableModuleHandle != title) {
+        tu75_report("Editor menu check failed at the Minecraft renderer callback (0x820F1478).");
+        return false;
+    }
+    const uint32_t replacement = (uintptr_t)present_editor_frame;
+    tu75_write_instruction(RendererPresentSlot, replacement);
+    if (!tu75_matches(RendererPresentSlot, &replacement, 1)) {
+        tu75_report("The native editor renderer callback could not be written.");
+        return false;
+    }
+    tu75_report("Installed the native Minecraft menu callback through the renderer.");
+    return true;
 }
