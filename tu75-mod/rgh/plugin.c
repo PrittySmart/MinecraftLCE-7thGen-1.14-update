@@ -175,10 +175,11 @@ void plugin_main(HANDLE module)
     (void)module;
 #ifdef TU75_EDITOR_PLUGIN
     xsdk_plugin_log_open("\\Device\\Harddisk0\\Partition1\\" TU75_MODULE_LOG);
-#else
-    xsdk_plugin_log_open(TU75_VILLAGE_USB_ROOT TU75_MODULE_LOG);
-#endif
     tu75_report("Armed for the next Minecraft launch.");
+#else
+    tu75_open_village_probe_log();
+    tu75_report("v0.8.6 USB village capture armed for the next Minecraft launch.");
+#endif
 
     const int64_t interval = -2500000; // 250 ms in NT's 100 ns units
     HANDLE previous = 0;
