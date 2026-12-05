@@ -40,4 +40,4 @@ The numbers on each `trade` row are the **first cost**, **second cost**, **resul
 
 Use `profession 5 0` alone to make the villager a nitwit and clear their offers. Use `profession 0 0` alone to generate the stock offers for a randomly selected career in profession group 0. The same format applies to groups 1–4. With custom trade rows, use a specific career or enter career 0 to select the first career in the group. Omit the profession line to keep the villager's current profession while replacing their offers.
 
-Check `Hdd1:\TU75VillagerEditor.log` for the standalone editor or `Hdd1:\TU75Villagers.log` for the combined module. Look for `Installed TU75 villager editor hook.` after launch, `Opened the Minecraft villager editor menu.` after interacting with a villager, and `Applied villager edit.` after applying a draft.
+Check `Hdd1:\TU75VillagerEditor.log` for the standalone editor or `Hdd1:\TU75Villagers.log` for the combined module. The log records when you save a draft and when your next editor interaction applies it. When normal trading opens for an edited villager, the log records how many offers the module hands to TU75.

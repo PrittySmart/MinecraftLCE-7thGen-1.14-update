@@ -455,6 +455,7 @@ void tu75_tick_editor(void *ui)
         return;
     }
     const EditorUiResult result = tu75_editor_ui_tick(ui, &session.draft);
+    if (result == EditorSaved) tu75_report("Queued villager draft.");
     if (result != EditorRunning) atomic_store(&editor_state, result == EditorSaved ? Pending : Idle);
 }
 
@@ -515,6 +516,15 @@ static uintptr_t before_opening_trade(void *merchant, const GameSharedPtr *playe
     SetTradingPlayer set_player)
 {
     if (tu75_try_editor(villager, player->object, NULL)) return HandledInteraction;
+    if (int_at(villager, CareerLevel) == EditedCareerLevel && tu75_server_villager(villager)) {
+        const size_t count = count_offers(pointer_at(villager, Offers));
+        char message[] = "?? edited offers handed to TU75 trading.";
+        if (count < 100) {
+            message[0] = '0' + count / 10;
+            message[1] = '0' + count % 10;
+        }
+        tu75_report(message);
+    }
     set_player(merchant, player);
     return ContinueOpeningTrade;
 }
