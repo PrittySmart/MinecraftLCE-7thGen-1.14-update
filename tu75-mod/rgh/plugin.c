@@ -144,12 +144,6 @@ static bool on_minecraft_launch(HANDLE title, const ExecutionId *id)
     }
 #endif
 #ifdef TU75_EDITOR_PLUGIN
-#ifdef TU75_COMBINED_PLUGIN
-    if (!workstations) {
-        tu75_report("Skipped TU75 villager editor because the shared trade hook could not be verified.");
-        return true;
-    }
-#endif
     if (tu75_install_editor(title)) {
         tu75_report("Installed TU75 villager editor hook.");
     } else {

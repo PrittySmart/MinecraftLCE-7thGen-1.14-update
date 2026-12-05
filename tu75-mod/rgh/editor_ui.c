@@ -288,7 +288,7 @@ EditorUiResult tu75_editor_ui_tick(void *ui, EditorDraft *draft)
     if (page == Finish) {
         static const uint16_t *const buttons[] = {u"Save draft", u"Use preset", u"Discard"};
         const EditorMenuResult result = tu75_editor_menu(ui, u"Save villager edit",
-            u"Save the draft or select the preset file. Use the golden hoe on the same villager to apply it.",
+            u"Save the draft or select the preset file. Repeat the editor interaction on the same villager to apply it.",
             buttons, 3, 0, &choice);
         if (result == MenuWaiting) return EditorRunning;
         if (result == MenuCancelled) return EditorDiscarded;
