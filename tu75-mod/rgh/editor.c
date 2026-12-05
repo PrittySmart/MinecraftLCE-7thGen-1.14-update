@@ -18,7 +18,6 @@ enum {
     ContinueOpeningTrade = 0x826100BC,
     EditorTradeStub = 0x82C0BBC0,
     ItemById = 0x823BFAE0,
-    ItemId = 0x823BFAB0,
     GetMainHand = 0x8241B550,
     IsCrouching = 0x8233FA78,
     PlayerInventory = 0x5F8,

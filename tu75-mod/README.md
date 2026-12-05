@@ -41,7 +41,11 @@ Village centers generate with an open, paved well courtyard. Cottages and huts g
 
 Load the mod before creating a world with **Generate Structures** enabled. A Creative Superflat world makes it easy to find and inspect a village. TU75 chooses village locations, connects roads, and selects the building footprints. Its village palette adjusts compatible blocks by biome. The changes run when a village's chunks are first populated. Abandoned villages use their stock generation.
 
-Breeding checks beds within 16 blocks horizontally and five blocks vertically of a recognized village center. Every villager needs room in the bed count, including the new baby. Each bed needs both halves and two clear blocks above each half. TU75 still detects villages by their doors and handles food, willingness, and courtship. To try it in an existing village with two adults, provide three usable beds near the center and give both villagers food. Check the log for `Installed TU75 bed-based villager breeding.`
+## Feed villagers to breed
+
+Keep two adult villagers close together. Hold bread, carrots, potatoes, or beetroot and press **LT** on each adult. Hearts show that the villager accepted your food. In Survival each adult accepts three bread or twelve of one crop per feeding. In Creative you can feed them without spending the held items. Use an empty hand to trade.
+
+Fed villagers can court and breed without beds or a village. TU75 handles their courtship, baby spawning, and cooldown. Check the log for `Installed TU75 villager feeding and bed-free breeding.`
 
 The optional developer build flag `TU75_USB_VILLAGE_PROBE=ON` enables the executable capture from v0.8.9 on the RGH module.
 
