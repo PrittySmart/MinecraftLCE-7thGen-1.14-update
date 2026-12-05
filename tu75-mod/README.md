@@ -40,7 +40,7 @@ The module targets kernel 17559. The hooks were verified to attach in Xenia agai
 This diagnostic workstation module automatically captures the title sections needed to verify the village-generation hook. Use the drive displayed as **Usb1** in Aurora. The module overwrites the previous probe log when it loads and the previous capture when TU75 starts.
 
 1. Reboot with **Usb1** connected. Copy `tu75_villagers_rgh.xex` to the root of `Usb1:`.
-2. Load `Usb1:\tu75_villagers_rgh.xex` in XBGuard. Start Minecraft with TU75 enabled and stay at the main menu for the Xbox notification. If you miss it, check `Usb1:\TU75VillageProbe.log` for `Saved TU75VillageCode.bin.` The current build identifies itself as v0.8.7 at the top of that log.
+2. Start Minecraft with TU75 enabled and load `Usb1:\tu75_villagers_rgh.xex` in XBGuard at Minecraft's main menu. The probe checks the running title before starting the capture. Stay at the main menu for the Xbox notification. If you miss it, check `Usb1:\TU75VillageProbe.log` for `Saved TU75VillageCode.bin.`
 3. After returning to Aurora, attach `Usb1:\TU75VillageCode.bin` privately to the conversation where the diagnostic was requested. It contains the executable sections and the read-only tables ahead of them. If the capture is missing, attach `Usb1:\TU75VillageProbe.log`.
 4. Reboot before returning to your regular module.
 

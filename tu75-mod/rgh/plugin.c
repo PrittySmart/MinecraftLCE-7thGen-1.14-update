@@ -122,6 +122,39 @@ static const ExecutionId *current_execution_id(HANDLE title)
     return id;
 }
 
+#if !defined(TU75_EDITOR_PLUGIN) && !defined(TU75_TEST_ATTACH)
+static const ExecutionId *probe_execution_id(HANDLE title)
+{
+    enum { LoaderXexHeader = 0x58, Xex2Magic = 0x58455832, ExecutionInfo = 0x00040006 };
+    const LDR_DATA_TABLE_ENTRY *image = (const void *)(uintptr_t)title;
+    if (!MmIsAddressValid(image) || image->image_base != Tu75ImageBase ||
+        image->image_size != Tu75ImageSize) return NULL;
+
+    const uint32_t *const header_slot = (const void *)((uintptr_t)title + LoaderXexHeader);
+    if (!MmIsAddressValid(header_slot)) return NULL;
+    const uint32_t *const header = (const void *)(uintptr_t)*header_slot;
+    if (!header || !MmIsAddressValid(header) || *header != Xex2Magic) return NULL;
+
+    // XBGuard can attach while the game is already running. Identify that
+    // executable through its own header before asking XAM.
+    typedef const ExecutionId *(*ReadXexField)(const void *, uint32_t);
+    const ReadXexField read_field = (ReadXexField)tu75_export("xboxkrnl.exe", 0x12B);
+    const ExecutionId *id = read_field ? read_field(header, ExecutionInfo) : NULL;
+    if (*XexExecutableModuleHandle != title || !id || !MmIsAddressValid(id) ||
+        !MmIsAddressValid((const uint8_t *)id + sizeof(*id) - 1)) return NULL;
+    if (id->title_id == MinecraftTitleId && id->media_id == XblaMediaId && id->version == Tu75Version) return id;
+    return NULL;
+}
+
+static bool probe_code_ready(HANDLE title)
+{
+    const volatile uint32_t *recipe = (const void *)(uintptr_t)(RecipeLimitInstruction - sizeof(uint32_t));
+    return *XexExecutableModuleHandle == title && MmIsAddressValid((const void *)recipe) &&
+        recipe[0] == stock_recipe[0] &&
+        (recipe[1] == stock_recipe[1] || recipe[1] == ((stock_recipe[1] & ~UINT32_C(0xFF)) | PatchedLimit));
+}
+#endif
+
 static bool on_minecraft_launch(HANDLE title, const ExecutionId *id)
 {
     if (!id || id->title_id != MinecraftTitleId) return false;
@@ -137,6 +170,8 @@ static bool on_minecraft_launch(HANDLE title, const ExecutionId *id)
     }
 
 #if !defined(TU75_EDITOR_PLUGIN) && !defined(TU75_TEST_ATTACH)
+    if (!probe_code_ready(title)) return false;
+    tu75_report("Confirmed the loaded TU75 executable and its trade initializer.");
     const bool captured = tu75_capture_village_code(title, image->image_base, image->image_size);
 #endif
 #if !defined(TU75_EDITOR_PLUGIN) || defined(TU75_COMBINED_PLUGIN)
@@ -181,19 +216,41 @@ void plugin_main(HANDLE module)
     tu75_report("Armed for the next Minecraft launch.");
 #else
     tu75_open_village_probe_log();
-    tu75_report("v0.8.7 USB village capture armed for the next Minecraft launch.");
+    tu75_report("v0.8.8 USB village probe is checking the running title.");
 #endif
 
     const int64_t interval = -2500000; // 250 ms in NT's 100 ns units
     HANDLE previous = 0;
     bool handled = false;
+#ifndef TU75_EDITOR_PLUGIN
+    uint32_t last_reported_id = UINT32_MAX;
+#endif
     for (;;) {
         const HANDLE title = *XexExecutableModuleHandle;
         if (title != previous) {
             previous = title;
             handled = false;
+#ifndef TU75_EDITOR_PLUGIN
+            last_reported_id = UINT32_MAX;
+#endif
         } else if (title && !handled) {
+#ifndef TU75_EDITOR_PLUGIN
+            const ExecutionId *id = probe_execution_id(title);
+            if (!id) id = current_execution_id(title);
+            const uint32_t detected = id ? id->title_id : 0;
+            if (detected != last_reported_id) {
+                if (id && detected == MinecraftTitleId) {
+                    xsdk_plugin_log("Detected Minecraft media 0x%08X version 0x%08X.", id->media_id, id->version);
+                } else if (id) {
+                    xsdk_plugin_log("Waiting for Minecraft. Current title ID is 0x%08X.", detected);
+                } else {
+                    tu75_report("Waiting for a readable title execution ID.");
+                }
+                last_reported_id = detected;
+            }
+#else
             const ExecutionId *id = current_execution_id(title);
+#endif
             // The unload utility runs as a separate title after Minecraft exits.
             // At that point the old game code and its scene callbacks are gone.
             if (id && id->title_id == Tu75UnloadTitle) {
