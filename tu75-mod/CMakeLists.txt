@@ -26,7 +26,7 @@ target_compile_options(UnloadTU75Villagers PRIVATE -Wall -Wextra -Werror)
 xsdk_add_xex(UnloadTU75Villagers TITLE_ID 0x58565476 NAME "Unload TU75 Villagers" VERSION 0.7.0.0)
 
 set(TU75_RGH_SOURCES rgh/plugin.c rgh/native.c rgh/villager.c rgh/workstations.c)
-add_library(tu75_villagers_rgh OBJECT ${TU75_RGH_SOURCES})
+add_library(tu75_villagers_rgh OBJECT ${TU75_RGH_SOURCES} rgh/village_probe.c)
 target_compile_features(tu75_villagers_rgh PRIVATE c_std_17)
 target_compile_options(tu75_villagers_rgh PRIVATE -Wall -Wextra -Werror)
 xsdk_add_plugin(tu75_villagers_rgh BASE ${TU75_WORKSTATION_BASE})

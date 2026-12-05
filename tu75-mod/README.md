@@ -35,6 +35,15 @@ The module checks the running title ID, media ID, TU version, image layout and o
 
 The module targets kernel 17559. The hooks were verified to attach in Xenia against the original TU75 executable. In-world testing on RGH hardware is pending.
 
+## Village generation diagnostic
+
+The v0.8.4 workstation module can capture the title sections needed to verify the village-generation hook. This runs only when `Hdd1:\TU75VillageProbe.txt` is present. The marker and the capture stay on your console.
+
+1. Reboot, then copy the RGH ZIP's `README.md` to the root of `Hdd1:` and rename the copy to `TU75VillageProbe.txt`.
+2. Load only `tu75_villagers_rgh.xex` from the RGH ZIP in XBGuard. Start Minecraft with TU75 enabled and stay at the main menu until the module reports `Saved TU75VillageCode.bin.` in its log.
+3. Copy `Hdd1:\TU75VillageCode.bin` off the console. Attach it privately to the conversation where the diagnostic was requested. It contains the executable sections and the read-only tables ahead of them.
+4. Remove the marker file and reboot before returning to your regular module.
+
 ## Villager editor
 
 The optional `tu75_villager_editor.xex` is in a separate ZIP on the draft release. It can run on its own or alongside this module. Players in Creative can use the editor to pick trade items from their hotbar and inventory. The ZIP includes instructions and a sample preset.

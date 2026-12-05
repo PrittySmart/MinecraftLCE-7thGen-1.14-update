@@ -1,4 +1,7 @@
 #include "api.h"
+#if !defined(TU75_EDITOR_PLUGIN) && !defined(TU75_TEST_ATTACH)
+#include "village_probe.h"
+#endif
 #ifdef TU75_EDITOR_PLUGIN
 #include "editor.h"
 #endif
@@ -133,6 +136,9 @@ static bool on_minecraft_launch(HANDLE title, const ExecutionId *id)
         return true;
     }
 
+#if !defined(TU75_EDITOR_PLUGIN) && !defined(TU75_TEST_ATTACH)
+    tu75_capture_village_code(title, image->image_base, image->image_size);
+#endif
 #if !defined(TU75_EDITOR_PLUGIN) || defined(TU75_COMBINED_PLUGIN)
     apply_trade_limit(title);
     const bool workstations = tu75_install_workstations(title);
