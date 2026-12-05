@@ -48,7 +48,7 @@ set(TU75_COMBINED_SOURCES ${TU75_RGH_SOURCES} ${TU75_EDITOR_SOURCES})
 list(REMOVE_DUPLICATES TU75_COMBINED_SOURCES)
 add_library(tu75_villagers_combined OBJECT ${TU75_COMBINED_SOURCES})
 target_compile_features(tu75_villagers_combined PRIVATE c_std_17)
-target_compile_options(tu75_villagers_combined PRIVATE -Os -Wall -Wextra -Werror)
+target_compile_options(tu75_villagers_combined PRIVATE -O2 -Wall -Wextra -Werror)
 target_compile_definitions(tu75_villagers_combined PRIVATE TU75_EDITOR_PLUGIN TU75_COMBINED_PLUGIN)
 xsdk_add_plugin(tu75_villagers_combined BASE ${TU75_WORKSTATION_BASE})
 
