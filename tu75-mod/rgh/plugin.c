@@ -216,7 +216,7 @@ void plugin_main(HANDLE module)
     tu75_report("Armed for the next Minecraft launch.");
 #else
     tu75_open_village_probe_log();
-    tu75_report("v0.8.8 USB village probe is checking the running title.");
+    tu75_report("v0.8.9 USB village probe is checking the running title.");
 #endif
 
     const int64_t interval = -2500000; // 250 ms in NT's 100 ns units

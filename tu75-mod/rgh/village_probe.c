@@ -38,6 +38,18 @@ typedef struct {
     CaptureRange ranges[MaxRanges];
 } CaptureMap;
 
+typedef struct {
+    HANDLE file;
+    uint64_t offset;
+    uint32_t used;
+    uint32_t checksum;
+} CaptureWriter;
+
+// Use module-owned, page-aligned memory for all USB transfers. Only the
+// probe worker uses this buffer, and I/O is synchronous.
+static _Alignas(PageBytes) uint8_t capture_buffer[PageBytes];
+#define CaptureChecksumSeed UINT32_C(2166136261)
+
 static uint16_t read_le16(const uint8_t *bytes)
 {
     return bytes[0] | (uint16_t)bytes[1] << 8;
@@ -145,16 +157,67 @@ static bool map_memory_pages(CaptureMap *map, uint32_t image_base, uint32_t imag
     return has_required_ranges(map, image_base);
 }
 
-static bool write_bytes(HANDLE file, const void *bytes, uint32_t size, uint64_t *offset)
+static bool flush_capture(CaptureWriter *writer)
 {
+    if (!writer->used) return true;
     IO_STATUS_BLOCK io = {0};
-    const NTSTATUS status = NtWriteFile(file, 0, NULL, NULL, &io, bytes, size, offset);
-    if (!NT_SUCCESS(status) || io.information != size) {
+    const NTSTATUS status = NtWriteFile(writer->file, 0, NULL, NULL, &io, capture_buffer,
+        writer->used, &writer->offset);
+    if (!NT_SUCCESS(status) || io.information != writer->used) {
         xsdk_plugin_log("Village capture write failed at byte %u (%u of %u bytes, status 0x%08X).",
-            (unsigned)*offset, (unsigned)io.information, (unsigned)size, (unsigned)status);
+            (unsigned)writer->offset, (unsigned)io.information, (unsigned)writer->used, (unsigned)status);
         return false;
     }
-    *offset += size;
+    writer->offset += writer->used;
+    writer->used = 0;
+    return true;
+}
+
+static bool write_bytes(CaptureWriter *writer, const volatile void *data, uint32_t size)
+{
+    const volatile uint8_t *source = data;
+    while (size) {
+        const uint32_t available = sizeof capture_buffer - writer->used;
+        const uint32_t count = size < available ? size : available;
+        for (uint32_t i = 0; i < count; ++i) {
+            const uint8_t byte = *source++;
+            capture_buffer[writer->used++] = byte;
+            writer->checksum = (writer->checksum ^ byte) * UINT32_C(16777619);
+        }
+        size -= count;
+        if (writer->used == sizeof capture_buffer && !flush_capture(writer)) return false;
+    }
+    return true;
+}
+
+static bool verify_capture(const CaptureWriter *writer)
+{
+    IO_STATUS_BLOCK io = {0};
+    const NTSTATUS flush_status = NtFlushBuffersFile(writer->file, &io);
+    if (!NT_SUCCESS(flush_status)) {
+        xsdk_plugin_log("Village capture flush failed (status 0x%08X).", (unsigned)flush_status);
+        return false;
+    }
+    uint32_t checksum = CaptureChecksumSeed;
+    for (uint64_t offset = 0; offset < writer->offset;) {
+        const uint64_t left = writer->offset - offset;
+        const uint32_t count = left < sizeof capture_buffer ? (uint32_t)left : sizeof capture_buffer;
+        const NTSTATUS status = NtReadFile(writer->file, 0, NULL, NULL, &io, capture_buffer, count, &offset);
+        if (!NT_SUCCESS(status) || io.information != count) {
+            xsdk_plugin_log("Village capture verification read failed at byte %u (status 0x%08X).",
+                (unsigned)offset, (unsigned)status);
+            return false;
+        }
+        for (uint32_t i = 0; i < count; ++i) {
+            checksum = (checksum ^ capture_buffer[i]) * UINT32_C(16777619);
+        }
+        offset += count;
+    }
+    if (checksum != writer->checksum) {
+        tu75_report("Village capture verification found different bytes on Usb1.");
+        return false;
+    }
+    tu75_report("Verified all saved village capture bytes on Usb1.");
     return true;
 }
 
@@ -192,18 +255,18 @@ static bool copy_code(HANDLE title, HANDLE file, uint32_t image_base, uint32_t i
     }
 
     const uint32_t capture_header[] = {0x54553735, 0x434F4445, image_base, image_size}; // TU75CODE
-    uint64_t file_offset = 0;
+    CaptureWriter writer = {.file = file, .checksum = CaptureChecksumSeed};
     const CaptureRange end = {0};
     uint64_t total_bytes = sizeof capture_header + sizeof end;
     for (uint32_t i = 0; i < map.count; ++i) {
         total_bytes += sizeof(CaptureRange) + map.ranges[i].bytes;
     }
     if (total_bytes > MaxCaptureSize) return capture_error("Village capture exceeds the file size limit.");
-    if (!write_bytes(file, capture_header, sizeof capture_header, &file_offset)) return false;
+    if (!write_bytes(&writer, capture_header, sizeof capture_header)) return false;
 
     for (uint32_t i = 0; i < map.count; ++i) {
         const CaptureRange *range = &map.ranges[i];
-        if (!write_bytes(file, range, sizeof *range, &file_offset)) return false;
+        if (!write_bytes(&writer, range, sizeof *range)) return false;
         for (uint32_t copied = 0; copied < range->bytes;) {
             const uint32_t left = range->bytes - copied;
             const uint32_t bytes = left < WriteBytes ? left : WriteBytes;
@@ -212,11 +275,11 @@ static bool copy_code(HANDLE title, HANDLE file, uint32_t image_base, uint32_t i
                 xsdk_plugin_log("Village capture could not read title range at 0x%08X.", (unsigned)address);
                 return false;
             }
-            if (!write_bytes(file, (const void *)address, bytes, &file_offset)) return false;
+            if (!write_bytes(&writer, (const volatile void *)address, bytes)) return false;
             copied += bytes;
         }
     }
-    return write_bytes(file, &end, sizeof end, &file_offset);
+    return write_bytes(&writer, &end, sizeof end) && flush_capture(&writer) && verify_capture(&writer);
 }
 
 void tu75_open_village_probe_log(void)
@@ -247,7 +310,7 @@ bool tu75_capture_village_code(HANDLE title, uint32_t image_base, uint32_t image
     HANDLE file;
 
     tu75_report("Starting village code capture to Usb1.");
-    const NTSTATUS status = NtCreateFile(&file, GENERIC_WRITE | SYNCHRONIZE | DELETE, &output_path, &io, NULL,
+    const NTSTATUS status = NtCreateFile(&file, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE | DELETE, &output_path, &io, NULL,
         FILE_ATTRIBUTE_NORMAL, 0, FILE_OVERWRITE_IF, options);
     if (!NT_SUCCESS(status)) {
         xsdk_plugin_log("Could not create TU75VillageCode.bin on Usb1 (status 0x%08X).", (unsigned)status);
