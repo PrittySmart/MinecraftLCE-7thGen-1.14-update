@@ -37,9 +37,11 @@ The module targets kernel 17559. The hooks were verified to attach in Xenia agai
 
 ## Updated village generation
 
-Village centers generate with an open, paved well courtyard. Small homes and longhouses get furnished interiors and beds. The expanded building set includes librarian and cartographer libraries, shepherd longhouses, butcher pens, smithies, and cleric chapels. The generator also adds hay bales and lights to single and double farms and rebuilds the base and cap of roadside lights.
+Village centers generate with an open, paved well courtyard. Cottages and huts get pitched roofs, timber corners, furnished interiors, and beds. L-shaped longhouses get raised roof trim and a timber entrance around their original door. The expanded building set includes librarian and cartographer libraries, shepherd longhouses, butcher pens, smithies, and cleric chapels. The generator also adds hay bales and lights to single and double farms and rebuilds the base and cap of roadside lights.
 
 Load the mod before creating a world with **Generate Structures** enabled. A Creative Superflat world makes it easy to find and inspect a village. TU75 chooses village locations, connects roads, and selects the building footprints. Its village palette adjusts compatible blocks by biome. The changes run when a village's chunks are first populated. Abandoned villages use their stock generation.
+
+Breeding checks beds within 16 blocks horizontally and five blocks vertically of a recognized village center. Every villager needs room in the bed count, including the new baby. Each bed needs both halves and two clear blocks above each half. TU75 still detects villages by their doors and handles food, willingness, and courtship. To try it in an existing village with two adults, provide three usable beds near the center and give both villagers food. Check the log for `Installed TU75 bed-based villager breeding.`
 
 The optional developer build flag `TU75_USB_VILLAGE_PROBE=ON` enables the executable capture from v0.8.9 on the RGH module.
 

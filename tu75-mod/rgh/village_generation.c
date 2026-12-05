@@ -29,10 +29,10 @@ enum {
 };
 
 enum {
-    Planks = 5, Bed = 26, NoteBlock = 25, IronBlock = 42,
-    StoneSlab = 44, Torch = 50, StainedGlass = 95, StoneBrick = 98,
+    Air = 0, Planks = 5, Log = 17, Bed = 26, NoteBlock = 25, IronBlock = 42,
+    StoneSlab = 44, Torch = 50, WoodStairs = 53, StainedGlass = 95, StoneBrick = 98,
     Fence = 85, BrewingStand = 117, Cauldron = 118, Anvil = 145,
-    HayBale = 170, Carpet = 171, CoalBlock = 173,
+    WoodSlab = 126, HayBale = 170, Carpet = 171, CoalBlock = 173,
 };
 
 typedef struct {
@@ -158,13 +158,37 @@ static void bed(BuildSite site, int x, int z)
     legacy_block(site, Bed, 8, x, 1, z + 1);
 }
 
+static void gable_roof(BuildSite site, int last_x)
+{
+    for (int z = 0; z <= 4; ++z) {
+        legacy_block(site, WoodStairs, 0, 0, 5, z);
+        legacy_block(site, WoodStairs, 1, last_x, 5, z);
+        for (int x = 1; x < last_x; ++x) {
+            legacy_block(site, Planks, 0, x, 5, z);
+        }
+        legacy_block(site, WoodStairs, 0, 1, 6, z);
+        legacy_block(site, WoodStairs, 1, last_x - 1, 6, z);
+        if (last_x == 4) {
+            legacy_block(site, Planks, 0, 2, 6, z);
+            legacy_block(site, WoodSlab, 0, 2, 7, z);
+        }
+    }
+}
+
 static void cottage(BuildSite site)
 {
     static const BlockPlacement trim[] = {
-        {StoneBrick, 0, 0, 1, 0}, {StoneBrick, 0, 4, 1, 0},
-        {Planks, 1, 1, 3, 0}, {Planks, 1, 3, 3, 0},
         {Carpet, 14, 1, 1, 2}, {Carpet, 14, 1, 1, 3},
     };
+    for (int x = 0; x <= 4; x += 4) {
+        for (int z = 0; z <= 4; z += 4) {
+            for (int y = 2; y <= 4; ++y) legacy_block(site, Log, 0, x, y, z);
+        }
+    }
+    // Close the optional roof ladder now that the terrace is enclosed.
+    for (int y = 1; y < 4; ++y) legacy_block(site, Air, 0, 3, y, 3);
+    legacy_block(site, Planks, 0, 3, 4, 3);
+    gable_roof(site, 4);
     place_layout(site, trim, sizeof trim / sizeof trim[0]);
     bed(site, 2, 1);
 }
@@ -174,9 +198,11 @@ static void hut(BuildSite site)
     static const BlockPlacement room[] = {
         {Planks, 1, 1, 0, 1}, {Planks, 1, 1, 0, 2}, {Planks, 1, 1, 0, 3},
         {Planks, 1, 2, 0, 1}, {Planks, 1, 2, 0, 2}, {Planks, 1, 2, 0, 3},
-        {0, 0, 2, 2, 3}, {0, 0, 2, 1, 3}, {Carpet, 4, 1, 1, 1},
+        {Air, 0, 2, 2, 3}, {Air, 0, 2, 1, 3}, {Carpet, 4, 1, 1, 1},
         {StoneBrick, 0, 0, 1, 0}, {StoneBrick, 0, 3, 1, 0},
+        {StoneBrick, 0, 0, 1, 4}, {StoneBrick, 0, 3, 1, 4},
     };
+    gable_roof(site, 3);
     place_layout(site, room, sizeof room / sizeof room[0]);
     bed(site, 2, 1);
 }
@@ -185,8 +211,13 @@ static void longhouse(BuildSite site)
 {
     static const BlockPlacement room[] = {
         {NoteBlock, 0, 6, 1, 8}, {Carpet, 11, 4, 1, 7}, {Carpet, 11, 4, 1, 8},
-        {StainedGlass, 11, 2, 2, 0}, {StainedGlass, 11, 3, 2, 0},
+        {StoneBrick, 0, 0, 1, 0}, {StoneBrick, 0, 8, 1, 0},
+        {Log, 0, 0, 2, 0}, {Log, 0, 0, 3, 0}, {Log, 0, 8, 2, 0}, {Log, 0, 8, 3, 0},
+        // Frame the entry above the stock door at (2, 1–2, 0).
+        {Log, 4, 1, 3, 0}, {Log, 4, 2, 3, 0}, {Log, 4, 3, 3, 0},
     };
+    for (int x = 0; x <= 8; ++x) legacy_block(site, WoodSlab, 0, x, 6, 2);
+    for (int z = 3; z <= 10; ++z) legacy_block(site, WoodSlab, 0, 5, 7, z);
     place_layout(site, room, sizeof room / sizeof room[0]);
     bed(site, 3, 7);
 }

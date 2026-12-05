@@ -6,6 +6,7 @@
 #include "editor.h"
 #endif
 #if !defined(TU75_EDITOR_PLUGIN) || defined(TU75_COMBINED_PLUGIN)
+#include "breeding.h"
 #include "villager.h"
 #include "village_generation.h"
 #define TU75_REPORT_PREFIX "tu75-villagers: "
@@ -188,6 +189,9 @@ static bool on_minecraft_launch(HANDLE title, const ExecutionId *id)
     tu75_report(tu75_install_village_generation(title)
         ? "Installed expanded TU75 village generation."
         : "Skipped TU75 village generation because the hooks could not be verified.");
+    tu75_report(tu75_install_bed_breeding(title)
+        ? "Installed TU75 bed-based villager breeding."
+        : "Skipped TU75 bed-based villager breeding because the hooks could not be verified.");
 #endif
 #ifdef TU75_EDITOR_PLUGIN
     if (tu75_install_editor(title)) {
