@@ -37,7 +37,7 @@ The module targets kernel 17559. The hooks were verified to attach in Xenia agai
 
 ## Villager editor
 
-The optional `tu75_villager_editor.xex` is in a separate ZIP on the draft release. It can run on its own or alongside this module. The editor lets you pick trade items from your hotbar and inventory. The ZIP includes instructions and a sample preset.
+The optional `tu75_villager_editor.xex` is in a separate ZIP on the draft release. It can run on its own or alongside this module. Players in Creative can use the editor to pick trade items from their hotbar and inventory. The ZIP includes instructions and a sample preset.
 
 The combined ZIP has both features in `tu75_villagers_combined.xex`. To use it, reboot, then load that XEX through XBGuard as your sole villager module. The combined module writes workstation and editor messages to `Hdd1:\TU75Villagers.log`.
 

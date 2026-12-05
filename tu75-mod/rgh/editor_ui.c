@@ -236,7 +236,7 @@ static void number_menu(void *ui, const EditorDraft *draft)
     const bool amount = edit.page == Amount;
     const EditorInventoryItem *item = amount ? &draft->inventory[edit.cursor - 1] : NULL;
     const int limit = amount ? (int)item->limit : MaxUses;
-    const uint16_t *const buttons[] = {u"-1", u"+1", amount ? u"Use stack size" : u"+8", u"Done"};
+    const uint16_t *const buttons[] = {u"-1", u"+1", amount ? u"Use stack size" : u"Set to max", u"Done"};
     uint16_t screen[Tu75MenuTextChars];
     screen[0] = 0;
     WideText text = {screen, Tu75MenuTextChars};
@@ -262,7 +262,7 @@ static void number_menu(void *ui, const EditorDraft *draft)
     } else {
         if (choice == 0) --edit.amount;
         if (choice == 1) ++edit.amount;
-        if (choice == 2) edit.amount = amount ? item->stack.count : edit.amount + 8;
+        if (choice == 2) edit.amount = amount ? item->stack.count : limit;
         if (edit.amount < 1) edit.amount = 1;
         if (edit.amount > limit) edit.amount = limit;
     }

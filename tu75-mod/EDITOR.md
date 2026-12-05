@@ -5,10 +5,10 @@ This separate XBGuard module edits a selected villager's profession and trade of
 The standalone editor loads at `0x91550000`, below `ximecore.xex` on kernel 17559. The combined build includes the editor and workstations in one module at `0x91540000`. Reboot before replacing an editor from v0.6.2 or earlier.
 
 1. Load `tu75_villagers_combined.xex` from the combined ZIP or `tu75_villager_editor.xex` from the editor ZIP through XBGuard's Module Explorer.
-2. Put the items you want to offer in your hotbar or main inventory. Crouch and press **LT** on an adult villager in an offline world, or press **LT** while holding a golden hoe.
+2. In an offline world, switch your player to **Creative** and put the items you want to offer in your hotbar or main inventory. Crouch and press **LT** on an adult villager, or press **LT** while holding a golden hoe. In Survival, these gestures follow the normal villager interaction.
 3. Use **Previous** and **Next** to select an offer. Choose **Edit trade**, or select the **Mob Spawner x1 → Mob Spawner x1** placeholder and choose **Add trade**. Pick the **First cost**, optional **Second cost**, and **Result** from your inventory. Select **Use item**, set the quantity, and select **Done**. **Clear cost** makes the second cost empty.
-4. Open **Trade options** and select **Keep trade**. You can set **Max uses** in the same menu or select **Remove trade** for an existing offer. Use **Edit profession** on the first row to choose a profession by name.
-5. Choose **Finish** and **Save draft**, then repeat the editor interaction with the same player on the same villager to apply it. Keep the sampled items in their slots until you apply the draft. Stand up and interact with an empty hand to check the offers, then save your world.
+4. Open **Trade options** and select **Keep trade**. To give that offer 32,767 uses, choose **Max uses → Set to max → Done** before keeping it. You can also select **Remove trade** for an existing offer. Use **Edit profession** on the first row to choose a profession by name.
+5. Choose **Finish** and **Save draft**, then repeat the editor interaction in Creative with the same player on the same villager to apply it. Keep the sampled items in their slots until you apply the draft. Stand up and interact with an empty hand to check the offers, then save your world.
 
 The picker copies the items, including their variants, durability and saved tags. It leaves the source stacks in your inventory. The list supports up to 12 offers and keeps the stock of rows you leave alone. **B** backs out of the current menu. Pressing **B** on the main editor screen discards the draft.
 

@@ -22,6 +22,7 @@ enum {
     GetMainHand = 0x8241B550,
     IsCrouching = 0x8233FA78,
     PlayerInventory = 0x5F8,
+    PlayerInstantBuild = 0x70B,
     InventoryVtable = 0x82043B64,
     InventoryItems = 0x08,
     InventorySize = 0x0C,
@@ -478,6 +479,8 @@ bool tu75_try_editor(void *villager, void *player, const void *item)
 {
     const HANDLE title = *XexExecutableModuleHandle;
     if (!player || !title || atomic_load(&editor_title) != title) return false;
+    // This ability follows the interacting player's game mode, including in mixed-mode worlds.
+    if (!((const uint8_t *)player)[PlayerInstantBuild]) return false;
     const bool server = tu75_server_villager(villager);
     bool edit_requested = ((bool (*)(void *))(uintptr_t)IsCrouching)(player);
     if (!edit_requested) {
@@ -541,6 +544,8 @@ bool tu75_install_editor(HANDLE title)
     static const uint32_t is_trading[] = {0x7D8802A6, 0x9181FFF8, 0xFBE1FFF0, 0x9421FF90};
     static const uint32_t main_hand[] = {0x81640000, 0x3D4082C7, 0x7C7F1B78, 0x812B052C, 0x80AAB240};
     static const uint32_t crouching[] = {0x80C7000C, 0x54C3FFFE, 0x4E800020, 0x38600000};
+    // The stock spawn egg checks the same ability before consuming an item.
+    static const uint32_t instant_build[] = {0x89090000 | PlayerInstantBuild, 0x2B080000, 0x409A0010};
     static const uint32_t inventory[] = {0x806405F8, 0x4BF016B1};
     static const uint32_t inventory_items_read[] = {0x81790008, 0x3BC00000, 0x3B800000, 0x7D7B5A14};
     static const uint32_t stack_name[] = {0x7D8802A6, 0x487B5421, 0x9421FF00};
@@ -555,6 +560,7 @@ bool tu75_install_editor(HANDLE title)
     if (!tu75_matches(HandledInteraction, handled, sizeof handled / sizeof handled[0]) ||
         !tu75_matches(SetTradingPlayerCall - 12, trade_call, sizeof trade_call / sizeof trade_call[0]) ||
         !tu75_matches(IsCrouching + 0x24, crouching, sizeof crouching / sizeof crouching[0]) ||
+        !tu75_matches(0x825898BC, instant_build, sizeof instant_build / sizeof instant_build[0]) ||
         !tu75_matches(ItemById, item_lookup, 4) || !tu75_matches(MakeRecipe, recipe, 4) ||
         !tu75_matches(ItemId, item_id, 4) || !tu75_matches(0x8234CA64, uuid_read, 3) ||
         !tu75_matches(DestroyOffers, destroy_offers, 4) || !tu75_matches(SetSynchedInt, sync, 4) ||
