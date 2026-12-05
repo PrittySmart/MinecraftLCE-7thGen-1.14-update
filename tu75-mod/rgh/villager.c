@@ -1,6 +1,9 @@
 #include "villager.h"
 #include "native.h"
 #include "workstations.h"
+#ifdef TU75_COMBINED_PLUGIN
+#include "editor.h"
+#endif
 
 enum {
     MobStepSlot = VillagerVtable + 0x670,
@@ -15,6 +18,11 @@ enum {
     RerollCareerBranch = 0x825FF3BC,
     CheckActiveTrade = 0x82610048,
     NitwitTradeStub = 0x82C0BB60,
+#ifdef TU75_COMBINED_PLUGIN
+    ContinueTrading = 0x82610058,
+    SkipTrading = 0x82610224,
+    HandledInteraction = 0x8260FFD8,
+#endif
     BlockPosition = 0x8223FC90,
     HasChunkAt = 0x8240A6C0,
     GetBlockId = 0x8240BCB0,
@@ -68,6 +76,15 @@ static bool skip_stock_trade(void *villager)
 {
     return tu75_villager_is_nitwit(villager) || tu75_villager_is_trading(villager);
 }
+
+#ifdef TU75_COMBINED_PLUGIN
+static uintptr_t choose_interaction(void *villager, void *player, void *stack)
+{
+    const void *item = stack ? ((void *(*)(void *))(uintptr_t)ItemStackItem)(stack) : NULL;
+    if (tu75_try_editor(villager, player, item)) return HandledInteraction;
+    return skip_stock_trade(villager) ? SkipTrading : ContinueTrading;
+}
+#endif
 
 static void choose_workstation(void *villager)
 {
@@ -129,6 +146,22 @@ bool tu75_install_workstations(HANDLE title)
         *XexExecutableModuleHandle != title) return false;
 
     // Reuse the existing no-trade path before the game sets a trading player.
+#ifdef TU75_COMBINED_PLUGIN
+    static const uint32_t handled[] = {0x80610054, 0x2B030000, 0x419A0008, 0x4BC1342D, 0x38600001};
+    if (!tu75_matches(HandledInteraction, handled, sizeof handled / sizeof handled[0])) return false;
+    const uint32_t hook = (uintptr_t)choose_interaction;
+    const uint32_t stub[] = {
+        0x809D0000,                  // lwz r4, 0(r29), the player
+        0x80A10050,                  // lwz r5, 80(r1), the interaction stack
+        0x3D800000 | (hook >> 16),    // lis r12, high half
+        0x618C0000 | (hook & 0xFFFF), // ori r12, r12, low half
+        0x7D8903A6,                  // mtctr r12
+        0x4E800421,                  // bctrl
+        0x7C6903A6,                  // mtctr r3
+        0x4E800420,                  // bctr to the selected stock path
+    };
+    const bool link = false;
+#else
     const uint32_t hook = (uintptr_t)skip_stock_trade;
     const uint32_t stub[] = {
         0x3D800000 | (hook >> 16),    // lis r12, high half
@@ -136,6 +169,8 @@ bool tu75_install_workstations(HANDLE title)
         0x7D8903A6,                  // mtctr r12
         0x4E800420,                  // bctr, retaining the stock return address
     };
+    const bool link = true;
+#endif
     if (!tu75_write_trampoline(title, NitwitTradeStub, stub, sizeof stub / sizeof stub[0])) return false;
 
     typedef struct {
@@ -145,7 +180,7 @@ bool tu75_install_workstations(HANDLE title)
     } Patch;
     const uint32_t nop = 0x60000000;
     const Patch patches[] = {
-        {CheckActiveTrade, trade_check[1], tu75_branch(CheckActiveTrade, NitwitTradeStub, true)},
+        {CheckActiveTrade, trade_check[1], tu75_branch(CheckActiveTrade, NitwitTradeStub, link)},
         {RerollCareerBranch, reroll[3], nop},
         {IdleOffersCall, idle[2], nop},
         {ServerAddEntitySlot, StockServerAddEntity, (uintptr_t)add_egg_villager},

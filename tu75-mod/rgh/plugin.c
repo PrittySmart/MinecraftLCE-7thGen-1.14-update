@@ -134,19 +134,26 @@ static bool on_minecraft_launch(HANDLE title, const ExecutionId *id)
         return true;
     }
 
+#if !defined(TU75_EDITOR_PLUGIN) || defined(TU75_COMBINED_PLUGIN)
+    apply_trade_limit(title);
+    const bool workstations = tu75_install_workstations(title);
+    if (workstations) {
+        tu75_report("Installed TU75 villager workstation and spawn egg hooks.");
+    } else {
+        tu75_report("Skipped TU75 villager workstations because the hooks could not be verified.");
+    }
+#endif
 #ifdef TU75_EDITOR_PLUGIN
+#ifdef TU75_COMBINED_PLUGIN
+    if (!workstations) {
+        tu75_report("Skipped TU75 villager editor because the shared trade hook could not be verified.");
+        return true;
+    }
+#endif
     if (tu75_install_editor(title)) {
         tu75_report("Installed TU75 villager editor hook.");
     } else {
         tu75_report("Skipped TU75 villager editor because the hook could not be verified.");
-    }
-#endif
-#if !defined(TU75_EDITOR_PLUGIN) || defined(TU75_COMBINED_PLUGIN)
-    apply_trade_limit(title);
-    if (tu75_install_workstations(title)) {
-        tu75_report("Installed TU75 villager workstation and spawn egg hooks.");
-    } else {
-        tu75_report("Skipped TU75 villager workstations because the hooks could not be verified.");
     }
 #endif
     return true;
@@ -167,8 +174,12 @@ uint32_t xsdk_plugin_entry(HANDLE module, uint32_t reason, void *reserved)
 void plugin_main(HANDLE module)
 {
     (void)module;
+#ifdef TU75_EDITOR_PLUGIN
+    xsdk_plugin_log_open("\\Device\\Harddisk0\\Partition1\\" TU75_MODULE_LOG);
+#else
     char path[Tu75PathBytes];
     if (tu75_sibling_path(path, TU75_MODULE_LOG)) xsdk_plugin_log_open(path);
+#endif
     tu75_report("Armed for the next Minecraft launch.");
 
     const int64_t interval = -2500000; // 250 ms in NT's 100 ns units

@@ -39,7 +39,7 @@ The module targets kernel 17559. The hooks were verified to attach in Xenia agai
 
 The optional `tu75_villager_editor.xex` is in a separate ZIP on the draft release. It can run on its own or alongside this module. The editor ZIP includes a preset and instructions for applying it to a selected villager with a golden hoe.
 
-The combined ZIP has both features in `tu75_villagers_combined.xex`. To use it, reboot, then load that XEX through XBGuard as your sole villager module. The combined module writes workstation and editor messages to `TU75Villagers.log`.
+The combined ZIP has both features in `tu75_villagers_combined.xex`. To use it, reboot, then load that XEX through XBGuard as your sole villager module. The combined module writes workstation and editor messages to `Hdd1:\TU75Villagers.log`.
 
 ## Safe unload from Aurora
 

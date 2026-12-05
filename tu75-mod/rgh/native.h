@@ -8,6 +8,7 @@ enum {
     SetSynchedInt = 0x82224498,
     IsBaby = 0x821E2778,
     IsTrading = 0x825ECE18,
+    ItemStackItem = 0x823BA200,
     ProfessionAccessor = 0x82C7EDF4,
     CareerAccessor = 0x82C7EDF8,
     TradesByProfession = 0x82C7EECC,

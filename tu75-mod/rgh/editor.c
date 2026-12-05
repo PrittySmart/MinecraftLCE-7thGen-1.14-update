@@ -7,14 +7,16 @@
 #include <stdatomic.h>
 
 enum {
+#ifndef TU75_COMBINED_PLUGIN
     SelectInteraction = 0x8260FF68,
     SpecialInteraction = 0x8260FF6C,
     OrdinaryInteraction = 0x8260FFF4,
     HandledInteraction = 0x8260FFD8,
     EditorInteractionStub = 0x82C0BB80,
+#endif
     ItemById = 0x823BFAE0,
     ItemId = 0x823BFAB0,
-    ItemStackItem = 0x823BA200,
+    GetMainHand = 0x8241B550,
     ItemStackCount = 0x08,
     ItemStackData = 0x1C,
     MakeStack = 0x823D2D90,
@@ -54,6 +56,8 @@ typedef struct {
 
 enum { Idle, Capturing, Ready, Editing, Pending, Applying };
 static _Atomic int editor_state;
+static _Atomic HANDLE editor_title;
+static _Atomic HANDLE observed_title;
 static EditorSession session;
 
 static bool load_config(EditorConfig *config)
@@ -361,24 +365,54 @@ static void use_editor(void *villager)
     }
 }
 
-static uintptr_t editor_interaction(const void *item, void *villager, const void *special_item)
+bool tu75_try_editor(void *villager, void *player, const void *item)
 {
-    if (item == special_item) return SpecialInteraction;
-    if (((int (*)(const void *))(uintptr_t)ItemId)(item) != GoldenHoe ||
-        ((bool (*)(void *))(uintptr_t)IsBaby)(villager)) return OrdinaryInteraction;
+    const HANDLE title = *XexExecutableModuleHandle;
+    if (!player || !title || atomic_load(&editor_title) != title) return false;
+    const void *hoe = ((GetItem)(uintptr_t)ItemById)(GoldenHoe);
+    if (!hoe) return false;
+    const bool server = tu75_server_villager(villager);
+    bool golden_hoe = item == hoe;
 
-    if (tu75_server_villager(villager)) {
+    if (!golden_hoe) {
+        GameSharedPtr held = {0};
+        ((void (*)(GameSharedPtr *, void *))(uintptr_t)GetMainHand)(&held, player);
+        const void *main_item = held.object ? ((void *(*)(void *))(uintptr_t)ItemStackItem)(held.object) : NULL;
+        tu75_release_shared(held);
+        golden_hoe = main_item == hoe;
+    }
+    if (server && atomic_exchange(&observed_title, title) != title) {
+        tu75_report(golden_hoe ? "Villager interaction found a golden hoe."
+            : "Villager interaction reached the editor. Neither hand checked held a golden hoe.");
+    }
+    if (!golden_hoe || ((bool (*)(void *))(uintptr_t)IsBaby)(villager)) return false;
+
+    if (server) {
         if (tu75_villager_is_nitwit(villager) || !tu75_villager_is_trading(villager)) use_editor(villager);
         else tu75_report("Close this villager's active trade before editing.");
     }
-    // The stock epilogue returns success and releases its own item stack.
-    return HandledInteraction;
+    return true;
 }
+
+#ifndef TU75_COMBINED_PLUGIN
+static uintptr_t editor_interaction(const void *item, void *villager, const void *special_item, void *player)
+{
+    if (item == special_item) return SpecialInteraction;
+    return tu75_try_editor(villager, player, item) ? HandledInteraction : OrdinaryInteraction;
+}
+#endif
 
 bool tu75_install_editor(HANDLE title)
 {
+#ifndef TU75_COMBINED_PLUGIN
     static const uint32_t select[] = {0x4BDAA2A9, 0x3D2082C7, 0x8169BC7C, 0x7F035840, 0x409A008C, 0x93C10058};
     static const uint32_t handled[] = {0x80610054, 0x2B030000, 0x419A0008, 0x4BC1342D, 0x38600001};
+    if (!tu75_matches(SelectInteraction - 16, select, sizeof select / sizeof select[0]) ||
+        !tu75_matches(HandledInteraction, handled, sizeof handled / sizeof handled[0])) {
+        tu75_report("The standalone editor interaction instructions differ from stock TU75.");
+        return false;
+    }
+#endif
     static const uint32_t item_lookup[] = {0x3D6082C7, 0x7C641B78, 0x396BBDA8, 0x386B004C};
     static const uint32_t item_id[] = {0x7C641B78, 0x2B030000, 0x409A0008, 0x4E800020};
     static const uint32_t uuid_read[] = {0x38840258, 0x7C7F1B78, 0x4BEDB90D};
@@ -386,20 +420,25 @@ bool tu75_install_editor(HANDLE title)
     static const uint32_t destroy_offers[] = {0x7D8802A6, 0x4871EAF9, 0x9421FF90, 0x83C30000};
     static const uint32_t sync[] = {0x7D8802A6, 0x4896A1DD, 0x9421FF80, 0x81640000};
     static const uint32_t is_trading[] = {0x7D8802A6, 0x9181FFF8, 0xFBE1FFF0, 0x9421FF90};
-    if (!tu75_matches(SelectInteraction - 16, select, sizeof select / sizeof select[0]) ||
-        !tu75_matches(HandledInteraction, handled, sizeof handled / sizeof handled[0]) ||
-        !tu75_matches(ItemById, item_lookup, 4) || !tu75_matches(MakeRecipe, recipe, 4) ||
+    static const uint32_t main_hand[] = {0x81640000, 0x3D4082C7, 0x7C7F1B78, 0x812B052C, 0x80AAB240};
+    if (!tu75_matches(ItemById, item_lookup, 4) || !tu75_matches(MakeRecipe, recipe, 4) ||
         !tu75_matches(ItemId, item_id, 4) || !tu75_matches(0x8234CA64, uuid_read, 3) ||
         !tu75_matches(DestroyOffers, destroy_offers, 4) || !tu75_matches(SetSynchedInt, sync, 4) ||
         !tu75_matches(IsTrading, is_trading, sizeof is_trading / sizeof is_trading[0]) ||
-        *XexExecutableModuleHandle != title) return false;
+        !tu75_matches(GetMainHand + 0x10, main_hand, sizeof main_hand / sizeof main_hand[0]) ||
+        *XexExecutableModuleHandle != title) {
+        tu75_report("The editor's item or villager functions differ from stock TU75.");
+        return false;
+    }
 
+#ifndef TU75_COMBINED_PLUGIN
     // r3 holds the selected item, r31 the villager, and r11 the special item
-    // tested by the displaced branch. The function saved LR in its prologue.
+    // tested by the displaced branch. r29 points to the player's shared pointer.
     const uint32_t hook = (uintptr_t)editor_interaction;
     const uint32_t stub[] = {
         0x7FE4FB78,                  // mr r4, r31
         0x7D655B78,                  // mr r5, r11
+        0x80DD0000,                  // lwz r6, 0(r29)
         0x3D800000 | (hook >> 16),    // lis r12, high half
         0x618C0000 | (hook & 0xFFFF), // ori r12, r12, low half
         0x7D8903A6,                  // mtctr r12
@@ -408,11 +447,16 @@ bool tu75_install_editor(HANDLE title)
         0x4E800420,                  // bctr to the selected stock path
     };
     if (!tu75_write_trampoline(title, EditorInteractionStub, stub, sizeof stub / sizeof stub[0])) return false;
+#endif
     if (!tu75_install_editor_menu(title)) {
         tu75_report("Couldn't verify the native Minecraft menu hook.");
         return false;
     }
+#ifndef TU75_COMBINED_PLUGIN
     const uint32_t branch = tu75_branch(SelectInteraction, EditorInteractionStub, false);
     tu75_write_instruction(SelectInteraction, branch);
-    return tu75_matches(SelectInteraction, &branch, 1);
+    if (!tu75_matches(SelectInteraction, &branch, 1)) return false;
+#endif
+    atomic_store(&editor_title, title);
+    return true;
 }

@@ -37,4 +37,4 @@ The numbers on each `trade` row are the **first cost**, **second cost**, **resul
 
 Use `profession 5 0` alone to make the villager a nitwit and clear their offers. Use `profession 0 0` alone to generate the stock offers for a randomly selected career in profession group 0. The same format applies to groups 1–4. With custom trade rows, use a specific career or enter career 0 to select the first career in the group. Omit the profession line to keep the villager's current profession while replacing their offers.
 
-Check `TU75VillagerEditor.log`, usually beside the dashboard executable when loaded through XBGuard. The combined module uses `TU75Villagers.log`. The log records whether the editor hook installed, whether the golden hoe selected the villager, and whether Minecraft opened the menu. In-world testing and saving on physical RGH hardware are pending.
+Check `Hdd1:\TU75VillagerEditor.log` for the standalone editor or `Hdd1:\TU75Villagers.log` for the combined module. The log records whether the editor hook installed, whether it saw a golden hoe, and whether Minecraft opened the menu. In-world testing and saving on physical RGH hardware are pending.
