@@ -137,7 +137,7 @@ static bool on_minecraft_launch(HANDLE title, const ExecutionId *id)
     }
 
 #if !defined(TU75_EDITOR_PLUGIN) && !defined(TU75_TEST_ATTACH)
-    tu75_capture_village_code(title, image->image_base, image->image_size);
+    const bool captured = tu75_capture_village_code(title, image->image_base, image->image_size);
 #endif
 #if !defined(TU75_EDITOR_PLUGIN) || defined(TU75_COMBINED_PLUGIN)
     apply_trade_limit(title);
@@ -154,6 +154,9 @@ static bool on_minecraft_launch(HANDLE title, const ExecutionId *id)
     } else {
         tu75_report("Skipped TU75 villager editor because the hook could not be verified.");
     }
+#endif
+#if !defined(TU75_EDITOR_PLUGIN) && !defined(TU75_TEST_ATTACH)
+    tu75_notify_village_probe(title, captured);
 #endif
     return true;
 }
@@ -178,7 +181,7 @@ void plugin_main(HANDLE module)
     tu75_report("Armed for the next Minecraft launch.");
 #else
     tu75_open_village_probe_log();
-    tu75_report("v0.8.6 USB village capture armed for the next Minecraft launch.");
+    tu75_report("v0.8.7 USB village capture armed for the next Minecraft launch.");
 #endif
 
     const int64_t interval = -2500000; // 250 ms in NT's 100 ns units
