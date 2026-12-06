@@ -10,7 +10,7 @@
 #include "villager.h"
 #include "village_generation.h"
 #define TU75_REPORT_PREFIX "tu75-villagers: "
-#define TU75_MODULE_LOG "TU75Villagers-v0.9.6.log"
+#define TU75_MODULE_LOG "TU75Villagers-v0.9.7.log"
 #else
 #define TU75_REPORT_PREFIX "tu75-villager-editor: "
 #define TU75_MODULE_LOG "TU75VillagerEditor.log"
@@ -189,9 +189,9 @@ static bool on_minecraft_launch(HANDLE title, const ExecutionId *id)
     tu75_report(tu75_install_village_generation(title)
         ? "Installed expanded TU75 village generation."
         : "Skipped TU75 village generation because the hooks could not be verified.");
-    const bool feeding = tu75_install_villager_feeding(title);
-    tu75_report(feeding ? "Verified TU75 direct villager breeding and hotbar access."
-        : "Skipped TU75 direct villager breeding because its native functions could not be verified.");
+    const bool feeding = tu75_install_villager_feeding(title, workstations);
+    tu75_report(feeding ? "Verified TU75 two-villager breeding and hotbar access."
+        : "Skipped TU75 villager breeding because its native functions could not be verified.");
     tu75_report(tu75_install_feeding_trade_gate(title)
         ? "Installed TU75 food check before the trading menu."
         : "Could not install the food check before the trading menu.");
@@ -232,7 +232,7 @@ void plugin_main(HANDLE module)
     tu75_report("v0.8.9 USB village probe is checking the running title.");
 #else
     xsdk_plugin_log_open("\\Device\\Mass1\\" TU75_MODULE_LOG);
-    tu75_report("v0.9.6 TU75 villager module is checking the running title.");
+    tu75_report("v0.9.7 TU75 villager module is checking the running title.");
 #endif
 
     const int64_t interval = -2500000; // 250 ms in NT's 100 ns units

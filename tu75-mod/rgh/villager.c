@@ -1,4 +1,5 @@
 #include "villager.h"
+#include "breeding.h"
 #include "native.h"
 #include "workstations.h"
 #ifdef TU75_COMBINED_PLUGIN
@@ -113,6 +114,7 @@ static void workstation_mob_step(void *villager)
 {
     if (int_at(villager, VillageTickCountdown) <= 1 && tu75_server_villager(villager)) choose_workstation(villager);
     ((void (*)(void *))(uintptr_t)StockMobStep)(villager);
+    tu75_tick_villager_breeding(villager);
 }
 
 bool tu75_install_workstations(HANDLE title)
