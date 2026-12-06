@@ -48,7 +48,13 @@ jobs:
             TOOLCHAIN="$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-"
           cmake -S tu75-mod -B build-tu75 -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$HOME/xsdk/cmake/xsdk.cmake" -DXSDK_TOOLCHAIN="$HOME/xsdk-gcc"
-          cmake --build build-tu75
+          if ! cmake --build build-tu75 > "$RUNNER_TEMP/tu75-build.log" 2>&1; then
+            tail -n 40 "$RUNNER_TEMP/tu75-build.log" | while IFS= read -r line; do
+              case "$line" in (*error*|*undefined*|*FAILED*|*check_plugin*) printf '::error::%s\n' "$line";; esac
+            done
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/tu75-build.log"
 
       - name: Attach Xenia, RGH and editor bundles to their draft
         env:

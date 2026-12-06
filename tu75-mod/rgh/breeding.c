@@ -251,7 +251,12 @@ static void feed_adult(void *villager, void *player, void *level, void *stack)
     }
     if (!fed) return;
 
-    *fed = (FedVillager){.entity = villager, .level = level, .id = int_at(villager, EntityId), .fed_at = now};
+    fed->entity = villager;
+    fed->level = level;
+    fed->id = int_at(villager, EntityId);
+    fed->fed_at = now;
+    fed->checked_at = 0;
+    fed->partner = NULL;
     if (!((const uint8_t *)player)[PlayerInstantBuild]) {
         ((void (*)(void *, int))(uintptr_t)ShrinkStack)(stack, 1);
     }
