@@ -29,7 +29,7 @@ Use an RGH console and your installed XBLA Minecraft with TU75 active. The bundl
 
 1. Extract the RGH ZIP to its own folder on the console. Keep `EnableTU75Villagers.xex` and `tu75_villagers_rgh.xex` together.
 2. Load `tu75_villagers_rgh.xex` in XBGuard's Module Explorer, or open `EnableTU75Villagers.xex` from Aurora's File Manager. When the launcher says **Armed**, close the message. Start Minecraft normally with TU75 enabled.
-3. Check `Usb1:\TU75Villagers-v0.9.5.log` for `Installed expanded TU75 village generation.` If you use the included launcher, its own log is next to `EnableTU75Villagers.xex`.
+3. Check `Usb1:\TU75Villagers-v0.9.6.log` for `Installed expanded TU75 village generation.` If you use the included launcher, its own log is next to `EnableTU75Villagers.xex`.
 
 The module checks the running title ID, media ID, TU version, image layout and original instructions before applying the hooks. A world saved after generating patched careers and offers keeps those stock career and offer records.
 
@@ -43,9 +43,9 @@ Load the mod before creating a world with **Generate Structures** enabled. A Cre
 
 ## Feed villagers to breed
 
-Keep two adult villagers close together. Hold bread, carrots, potatoes, or beetroot in your main hand and press **LT** on each adult. Hearts show that the villager is ready to breed. Survival uses three bread or twelve of one crop per adult. Creative feeding keeps the held items. Food interactions skip trading, even when a villager is too young or the stack is too small. Use an empty hand to trade.
+Hold bread, a carrot, a potato, or beetroot and press **LT** on a villager. A baby appears beside that villager immediately. The interaction works in Survival and Creative and keeps your food. Use an empty hand to trade.
 
-Fed villagers can court and breed without beds or a village. TU75 handles their courtship, baby spawning, and cooldown. The log records `Installed TU75 food check before the trading menu.` and `Installed TU75 bed-free villager breeding.` when both hooks are ready. It also records when a villager accepts food.
+Direct breeding works with one villager of any age, anywhere in a world you host. Beds, doors, workstations, willingness, and the breeding cooldown are optional for this interaction. The game still controls entity admission. On success the log records `Spawned a baby villager from a food interaction.`
 
 The optional developer build flag `TU75_USB_VILLAGE_PROBE=ON` enables the executable capture from v0.8.9 on the RGH module.
 
@@ -53,7 +53,7 @@ The optional developer build flag `TU75_USB_VILLAGE_PROBE=ON` enables the execut
 
 The optional `tu75_villager_editor.xex` is in a separate ZIP on the draft release. It can run on its own or alongside this module. Players in Creative can use the editor to pick trade items from their hotbar and inventory. The ZIP includes instructions and a sample preset.
 
-The combined ZIP has both features in `tu75_villagers_combined.xex`. To use it, reboot, then load that XEX through XBGuard as your sole villager module. The combined module writes workstation, feeding, and editor messages to `Usb1:\TU75Villagers-v0.9.5.log`.
+The combined ZIP has both features in `tu75_villagers_combined.xex`. To use it, reboot, then load that XEX through XBGuard as your sole villager module. The combined module writes workstation, feeding, and editor messages to `Usb1:\TU75Villagers-v0.9.6.log`.
 
 ## Safe unload from Aurora
 

@@ -5,6 +5,5 @@
 
 bool tu75_install_villager_feeding(HANDLE title);
 bool tu75_install_feeding_trade_gate(HANDLE title);
-bool tu75_install_food_breeding(HANDLE title);
 
 #endif
