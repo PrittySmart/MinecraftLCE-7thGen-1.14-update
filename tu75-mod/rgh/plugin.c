@@ -10,7 +10,7 @@
 #include "villager.h"
 #include "village_generation.h"
 #define TU75_REPORT_PREFIX "tu75-villagers: "
-#define TU75_MODULE_LOG TU75_LOG_FILENAME
+#define TU75_MODULE_LOG "TU75Villagers-v0.9.5.log"
 #else
 #define TU75_REPORT_PREFIX "tu75-villager-editor: "
 #define TU75_MODULE_LOG "TU75VillagerEditor.log"
@@ -190,8 +190,11 @@ static bool on_minecraft_launch(HANDLE title, const ExecutionId *id)
         ? "Installed expanded TU75 village generation."
         : "Skipped TU75 village generation because the hooks could not be verified.");
     const bool feeding = tu75_install_villager_feeding(title);
-    tu75_report(feeding ? "Installed TU75 main-hand villager feeding interaction."
+    tu75_report(feeding ? "Verified TU75 villager feeding and hotbar access."
         : "Skipped TU75 villager feeding because the interaction could not be verified.");
+    tu75_report(tu75_install_feeding_trade_gate(title)
+        ? "Installed TU75 food check before the trading menu."
+        : "Could not install the food check before the trading menu.");
     if (feeding) {
         tu75_report(tu75_install_food_breeding(title) ? "Installed TU75 bed-free villager breeding."
             : "Skipped TU75 bed-free breeding. Food interactions are handled without spending food.");
@@ -225,7 +228,7 @@ uint32_t xsdk_plugin_entry(HANDLE module, uint32_t reason, void *reserved)
 void plugin_main(HANDLE module)
 {
     (void)module;
-#ifdef TU75_EDITOR_PLUGIN
+#if defined(TU75_EDITOR_PLUGIN) && !defined(TU75_COMBINED_PLUGIN)
     xsdk_plugin_log_open("\\Device\\Harddisk0\\Partition1\\" TU75_MODULE_LOG);
     tu75_report("Armed for the next Minecraft launch.");
 #elif defined(TU75_USB_VILLAGE_PROBE)
@@ -233,7 +236,7 @@ void plugin_main(HANDLE module)
     tu75_report("v0.8.9 USB village probe is checking the running title.");
 #else
     xsdk_plugin_log_open("\\Device\\Mass1\\" TU75_MODULE_LOG);
-    tu75_report("v0.9.4 TU75 villager module is checking the running title.");
+    tu75_report("v0.9.5 TU75 villager module is checking the running title.");
 #endif
 
     const int64_t interval = -2500000; // 250 ms in NT's 100 ns units

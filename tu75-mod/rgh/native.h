@@ -11,6 +11,10 @@ enum {
     ItemStackItem = 0x823BA200,
     ItemId = 0x823BFAB0,
     GetMainHand = 0x8241B550,
+    PlayerInventory = 0x5F8,
+    InventoryVtable = 0x82043B64,
+    Tu75InteractionHandled = 0x8260FFD8,
+    Tu75ContinueOpeningTrade = 0x826100BC,
     ProfessionAccessor = 0x82C7EDF4,
     CareerAccessor = 0x82C7EDF8,
     TradesByProfession = 0x82C7EECC,
@@ -36,6 +40,10 @@ typedef struct {
     void *control;
 } __attribute__((aligned(8))) GameSharedPtr;
 
+typedef void (*SetTradingPlayer)(void *merchant, const GameSharedPtr *player);
+typedef uintptr_t (*VillagerTradeGate)(void *merchant, const GameSharedPtr *player,
+    void *villager, SetTradingPlayer set_player);
+
 typedef struct {
     void **first;
     void **last;
@@ -60,6 +68,7 @@ static inline void write_int(void *object, size_t offset, int value)
 
 bool tu75_matches(uintptr_t address, const uint32_t *expected, size_t count);
 bool tu75_write_trampoline(HANDLE title, uintptr_t address, const uint32_t *words, size_t count);
+bool tu75_install_villager_trade_gate(HANDLE title, VillagerTradeGate gate);
 
 static inline uint32_t tu75_branch(uintptr_t from, uintptr_t to, bool link)
 {

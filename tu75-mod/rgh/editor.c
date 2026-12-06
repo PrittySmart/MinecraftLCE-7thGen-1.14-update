@@ -14,14 +14,9 @@ enum {
     EditorInteractionStub = 0x82C0BB80,
 #endif
     HandledInteraction = 0x8260FFD8,
-    SetTradingPlayerCall = 0x826100B8,
-    ContinueOpeningTrade = 0x826100BC,
-    EditorTradeStub = 0x82C0BBC0,
     ItemById = 0x823BFAE0,
     IsCrouching = 0x8233FA78,
-    PlayerInventory = 0x5F8,
     PlayerInstantBuild = 0x70B,
-    InventoryVtable = 0x82043B64,
     InventoryItems = 0x08,
     InventorySize = 0x0C,
     ItemStackCount = 0x08,
@@ -50,7 +45,6 @@ enum {
 typedef void *(*GetItem)(int id);
 typedef void *(*Allocate)(size_t length);
 typedef void (*Destroy)(void *object);
-typedef void (*SetTradingPlayer)(void *merchant, const GameSharedPtr *player);
 
 typedef struct {
     union {
@@ -510,10 +504,9 @@ bool tu75_try_editor(void *villager, void *player, const void *item)
     return true;
 }
 
-static uintptr_t before_opening_trade(void *merchant, const GameSharedPtr *player, void *villager,
-    SetTradingPlayer set_player)
+bool tu75_try_editor_before_trade(void *villager, void *player)
 {
-    if (tu75_try_editor(villager, player->object, NULL)) return HandledInteraction;
+    if (tu75_try_editor(villager, player, NULL)) return true;
     if (int_at(villager, CareerLevel) == EditedCareerLevel && tu75_server_villager(villager)) {
         const size_t count = count_offers(pointer_at(villager, Offers));
         char message[] = "?? edited offers handed to TU75 trading.";
@@ -523,11 +516,18 @@ static uintptr_t before_opening_trade(void *merchant, const GameSharedPtr *playe
         }
         tu75_report(message);
     }
-    set_player(merchant, player);
-    return ContinueOpeningTrade;
+    return false;
 }
 
 #ifndef TU75_COMBINED_PLUGIN
+static uintptr_t before_opening_trade(void *merchant, const GameSharedPtr *player, void *villager,
+    SetTradingPlayer set_player)
+{
+    if (tu75_try_editor_before_trade(villager, player->object)) return Tu75InteractionHandled;
+    set_player(merchant, player);
+    return Tu75ContinueOpeningTrade;
+}
+
 static uintptr_t editor_interaction(const void *item, void *villager, const void *special_item, void *player)
 {
     if (item == special_item) return SpecialInteraction;
@@ -578,7 +578,6 @@ bool tu75_install_editor(HANDLE title)
     }
 #endif
     static const uint32_t handled[] = {0x80610054, 0x2B030000, 0x419A0008, 0x4BC1342D, 0x38600001};
-    static const uint32_t trade_call[] = {0x7FA4EB78, 0x814B0004, 0x7D4903A6, 0x4E800421, 0x813F077C};
     static const uint32_t item_lookup[] = {0x3D6082C7, 0x7C641B78, 0x396BBDA8, 0x386B004C};
     static const uint32_t item_id[] = {0x7C641B78, 0x2B030000, 0x409A0008, 0x4E800020};
     static const uint32_t uuid_read[] = {0x38840258, 0x7C7F1B78, 0x4BEDB90D};
@@ -602,7 +601,6 @@ bool tu75_install_editor(HANDLE title)
         return false;
     }
     if (!tu75_matches(HandledInteraction, handled, sizeof handled / sizeof handled[0]) ||
-        !tu75_matches(SetTradingPlayerCall - 12, trade_call, sizeof trade_call / sizeof trade_call[0]) ||
         !tu75_matches(IsCrouching + 0x24, crouching, sizeof crouching / sizeof crouching[0]) ||
         !tu75_matches(0x825898BC, instant_build, sizeof instant_build / sizeof instant_build[0]) ||
         !tu75_matches(ItemById, item_lookup, 4) || !tu75_matches(MakeRecipe, recipe, 4) ||
@@ -633,28 +631,12 @@ bool tu75_install_editor(HANDLE title)
     if (!tu75_write_trampoline(title, EditorInteractionStub, stub, sizeof stub / sizeof stub[0])) return false;
 #endif
 
-    // The merchant and player reference are already in r3 and r4. Forward
-    // the villager and the stock setter before Minecraft creates the menu.
-    const uint32_t open_hook = (uintptr_t)before_opening_trade;
-    const uint32_t open_stub[] = {
-        0x7FE5FB78,                  // mr r5, r31
-        0x7D465378,                  // mr r6, r10
-        0x3D800000 | (open_hook >> 16),
-        0x618C0000 | (open_hook & 0xFFFF),
-        0x7D8903A6,                  // mtctr r12
-        0x4E800421,                  // bctrl
-        0x7C6903A6,                  // mtctr r3
-        0x4E800420,                  // bctr to the selected stock path
-    };
-    if (!tu75_write_trampoline(title, EditorTradeStub, open_stub, sizeof open_stub / sizeof open_stub[0])) return false;
     if (!tu75_install_editor_menu(title)) {
         tu75_report("Couldn't verify the native Minecraft menu hook.");
         return false;
     }
-    const uint32_t trade_branch = tu75_branch(SetTradingPlayerCall, EditorTradeStub, false);
-    tu75_write_instruction(SetTradingPlayerCall, trade_branch);
-    if (!tu75_matches(SetTradingPlayerCall, &trade_branch, 1)) return false;
 #ifndef TU75_COMBINED_PLUGIN
+    if (!tu75_install_villager_trade_gate(title, before_opening_trade)) return false;
     const uint32_t branch = tu75_branch(SelectInteraction, EditorInteractionStub, false);
     tu75_write_instruction(SelectInteraction, branch);
     if (!tu75_matches(SelectInteraction, &branch, 1)) return false;

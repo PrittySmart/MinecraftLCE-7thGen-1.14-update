@@ -38,6 +38,28 @@ bool tu75_write_trampoline(HANDLE title, uintptr_t address, const uint32_t *word
     return tu75_matches(address, words, count) && *XexExecutableModuleHandle == title;
 }
 
+bool tu75_install_villager_trade_gate(HANDLE title, VillagerTradeGate gate)
+{
+    enum { OpenTradeCall = 0x826100B8, TradeGateStub = 0x82C0BBC0 };
+    static const uint32_t handled[] = {0x80610054, 0x2B030000, 0x419A0008, 0x4BC1342D, 0x38600001};
+    static const uint32_t stock[] = {0x7FA4EB78, 0x814B0004, 0x7D4903A6, 0x4E800421, 0x813F077C};
+    // The trade path already puts the merchant in r3 and the player reference in r4.
+    const uint32_t hook = (uintptr_t)gate;
+    const uint32_t stub[] = {
+        0x7FE5FB78,                  // mr r5, r31, the villager
+        0x7D465378,                  // mr r6, r10, the original trading-player setter
+        0x3D800000 | (hook >> 16), 0x618C0000 | (hook & 0xFFFF),
+        0x7D8903A6, 0x4E800421, 0x7C6903A6, 0x4E800420,
+    };
+    if (!tu75_matches(Tu75InteractionHandled, handled, 5) ||
+        !tu75_matches(OpenTradeCall - 12, stock, 5) ||
+        !tu75_write_trampoline(title, TradeGateStub, stub, sizeof stub / sizeof stub[0])) return false;
+
+    const uint32_t branch = tu75_branch(OpenTradeCall, TradeGateStub, false);
+    tu75_write_instruction(OpenTradeCall, branch);
+    return tu75_matches(OpenTradeCall, &branch, 1);
+}
+
 bool tu75_server_villager(const void *villager)
 {
     return *(const uintptr_t *)villager == VillagerVtable &&

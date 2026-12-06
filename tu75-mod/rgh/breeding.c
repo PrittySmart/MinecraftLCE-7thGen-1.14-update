@@ -1,5 +1,8 @@
 #include "breeding.h"
 #include "native.h"
+#ifdef TU75_COMBINED_PLUGIN
+#include "editor.h"
+#endif
 
 #include <stdatomic.h>
 
@@ -18,6 +21,7 @@ enum {
     ShrinkStack = 0x823C8EF0,
     VillagerInteractionSlot = VillagerVtable + 0x6B4,
     StockInteraction = 0x8260FF20,
+    GetSelectedStack = 0x823C3F78,
     BreadItem = 0x82C7BA54,
     CarrotItem = 0x82C7BC1C,
     PotatoItem = 0x82C7BC20,
@@ -30,12 +34,17 @@ enum {
     PlayerInstantBuild = 0x70B,
     StackCount = 0x08,
     VillagerHearts = 18,
+    Bread = 297,
+    Carrot = 391,
+    Potato = 392,
     Beetroot = 434,
     DefaultAttemptBound = 500,
     FedAttemptBound = 20,
 };
 
 static _Atomic HANDLE breeding_title;
+static _Atomic HANDLE feeding_title;
+static _Atomic HANDLE logged_food_title;
 
 static bool is_willing(void *villager)
 {
@@ -61,10 +70,11 @@ static int food_cost(const void *item)
 {
     if (!item) return 0;
     // Match the food singletons used by TU75's native willingness routine.
-    if (item == *(const void *const *)(uintptr_t)BreadItem) return 3;
+    const int id = ((int (*)(const void *))(uintptr_t)ItemId)(item);
+    if (item == *(const void *const *)(uintptr_t)BreadItem || id == Bread) return 3;
     if (item == *(const void *const *)(uintptr_t)CarrotItem ||
         item == *(const void *const *)(uintptr_t)PotatoItem ||
-        ((int (*)(const void *))(uintptr_t)ItemId)(item) == Beetroot) return 12;
+        id == Carrot || id == Potato || id == Beetroot) return 12;
     return 0;
 }
 
@@ -103,20 +113,51 @@ static void feed_villager(void *villager, void *player, void *stack, int cost)
     show_hearts(villager, level);
 }
 
+static bool handle_food(void *villager, void *player)
+{
+    const HANDLE title = *XexExecutableModuleHandle;
+    if (!player || !title || atomic_load(&feeding_title) != title) return false;
+    void *inventory = pointer_at(player, PlayerInventory);
+    if (!inventory) return false;
+
+    // The native equipment accessor reaches this selected hotbar entry.
+    // Read it here so both the entity interaction and the trade gate use it.
+    const GameSharedPtr *selected = ((const GameSharedPtr *(*)(void *))(uintptr_t)GetSelectedStack)(inventory);
+    GameSharedPtr held = {0};
+    tu75_retain_shared(&held, selected);
+    const void *item = held.object ? ((void *(*)(void *))(uintptr_t)ItemStackItem)(held.object) : NULL;
+    const int cost = food_cost(item);
+    if (cost) {
+        if (tu75_server_villager(villager) && atomic_exchange(&logged_food_title, title) != title) {
+            tu75_report("Recognized breeding food in the selected hotbar slot and blocked trading.");
+        }
+        feed_villager(villager, player, held.object, cost);
+    }
+    tu75_release_shared(held);
+    return cost != 0;
+}
+
 static bool interact_with_villager(void *villager, const GameSharedPtr *player, const void *hand)
 {
-    if (player && player->object) {
-        GameSharedPtr held = {0};
-        ((void (*)(GameSharedPtr *, void *))(uintptr_t)GetMainHand)(&held, player->object);
-        const void *item = held.object ? ((void *(*)(void *))(uintptr_t)ItemStackItem)(held.object) : NULL;
-        const int cost = food_cost(item);
-        if (cost) feed_villager(villager, player->object, held.object, cost);
-        tu75_release_shared(held);
-        // Handled on both sides so even a baby or a short stack skips trading.
-        if (cost) return true;
-    }
+    if (player && handle_food(villager, player->object)) return true;
     typedef bool (*Interaction)(void *, const GameSharedPtr *, const void *);
     return ((Interaction)(uintptr_t)StockInteraction)(villager, player, hand);
+}
+
+static uintptr_t before_opening_trade(void *merchant, const GameSharedPtr *player, void *villager,
+    SetTradingPlayer set_player)
+{
+    if (handle_food(villager, player->object)) return Tu75InteractionHandled;
+#ifdef TU75_COMBINED_PLUGIN
+    if (tu75_try_editor_before_trade(villager, player->object)) return Tu75InteractionHandled;
+#endif
+    set_player(merchant, player);
+    return Tu75ContinueOpeningTrade;
+}
+
+bool tu75_install_feeding_trade_gate(HANDLE title)
+{
+    return tu75_install_villager_trade_gate(title, before_opening_trade);
 }
 
 bool tu75_install_villager_feeding(HANDLE title)
@@ -128,7 +169,8 @@ bool tu75_install_villager_feeding(HANDLE title)
     static const uint32_t shrink[] = {0x81630008, 0x3D2082C7, 0x7D445850, 0x91430008};
     static const uint32_t instant_build[] = {0x8909070B, 0x2B080000, 0x409A0010};
     static const uint32_t heart_event[] = {0x807F00F8, 0x38C00000, 0x38A00012, 0x38810058, 0x81630000, 0x814B015C};
-    static const uint32_t main_hand[] = {0x81640000, 0x3D4082C7, 0x7C7F1B78, 0x812B052C, 0x80AAB240};
+    static const uint32_t selected[] = {0x8163006C, 0x2F0B0000, 0x41980010, 0x2B0B0009};
+    static const uint32_t inventory[] = {0x806405F8, 0x4BF016B1};
     static const uint32_t stack_item[] = {0x89630018, 0x2B0B0000, 0x419A0010, 0x3D6082C7};
     static const uint32_t interact_slot[] = {0x82455920, StockInteraction, 0x82455930};
     static const uint32_t interact[] = {0x7D8802A6, 0x4857E751, 0x9421FF10, 0x7C9D2378};
@@ -136,14 +178,25 @@ bool tu75_install_villager_feeding(HANDLE title)
         !tu75_matches(SetWilling, set_willing, 2) || !tu75_matches(ItemId, item_id, 4) ||
         !tu75_matches(ShrinkStack, shrink, 4) || !tu75_matches(0x825898BC, instant_build, 3) ||
         !tu75_matches(0x825ED090, heart_event, sizeof heart_event / sizeof heart_event[0]) ||
-        !tu75_matches(GetMainHand + 0x10, main_hand, sizeof main_hand / sizeof main_hand[0]) ||
-        !tu75_matches(ItemStackItem, stack_item, 4) ||
-        !tu75_matches(VillagerInteractionSlot - 4, interact_slot, 3) ||
-        !tu75_matches(StockInteraction, interact, 4) || *XexExecutableModuleHandle != title) return false;
+        !tu75_matches(GetSelectedStack, selected, 4) || !tu75_matches(0x824C28C4, inventory, 2) ||
+        !tu75_matches(ItemStackItem, stack_item, 4) || *XexExecutableModuleHandle != title) {
+        tu75_report("Could not verify the stock food, inventory, or villager functions.");
+        return false;
+    }
+    atomic_store(&feeding_title, title);
+
+    if (!tu75_matches(VillagerInteractionSlot - 4, interact_slot, 3) ||
+        !tu75_matches(StockInteraction, interact, 4) || *XexExecutableModuleHandle != title) {
+        tu75_report("Could not verify the early villager interaction; using the trade gate.");
+        return true;
+    }
 
     const uint32_t replacement = (uintptr_t)interact_with_villager;
     tu75_write_instruction(VillagerInteractionSlot, replacement);
-    return tu75_matches(VillagerInteractionSlot, &replacement, 1);
+    if (!tu75_matches(VillagerInteractionSlot, &replacement, 1)) {
+        tu75_report("Could not apply the early villager interaction; using the trade gate.");
+    }
+    return true;
 }
 
 static bool install_faster_courtship(HANDLE title)
