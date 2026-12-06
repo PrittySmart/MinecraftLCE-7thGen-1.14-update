@@ -1,5 +1,6 @@
 #include "breeding.h"
 #include "native.h"
+#include "workstations.h"
 #ifdef TU75_COMBINED_PLUGIN
 #include "editor.h"
 #endif
@@ -11,7 +12,7 @@ enum {
     GetAge = 0x821ED9E0,
     SetAge = 0x821EDA58,
     IsAlive = 0x82404678,
-    MoveTo = 0x82330B90,
+    CopyPosition = 0x82340108,
     ShrinkStack = 0x823C8EF0,
     ServerAddEntity = 0x82982680,
     ServerBroadcastEntityEvent = 0x8296C8C8,
@@ -31,9 +32,6 @@ enum {
     EntityListLock = 0x08,
     EntitiesBegin = 0x24,
     EntitiesEnd = 0x28,
-    PositionX = 0x118,
-    PositionY = 0x120,
-    PositionZ = 0x128,
     BabyAge = -24000,
     ParentCooldown = 6000,
     PlayerInstantBuild = 0x70B,
@@ -96,11 +94,10 @@ static bool spawn_baby(void *villager, void *level, const GameSharedPtr *partner
     }
 
     ((void (*)(void *, int))(uintptr_t)SetAge)(child.object, BabyAge);
-    const uint8_t *parent = villager;
-    typedef void (*MoveEntity)(void *, double, double, double, float, float);
-    ((MoveEntity)(uintptr_t)MoveTo)(child.object,
-        *(const double *)(parent + PositionX), *(const double *)(parent + PositionY),
-        *(const double *)(parent + PositionZ), 0, 0);
+    // The parent is already live in this callback. Let TU75 copy the exact
+    // position using its own floating-point calling convention.
+    GameSharedPtr parent = {villager, NULL};
+    ((void (*)(void *, GameSharedPtr *))(uintptr_t)CopyPosition)(child.object, &parent);
 
     // Keep our reference through addEntity. The game consumes the second
     // reference by value and applies its normal entity admission rules.
@@ -138,12 +135,19 @@ static bool is_ready(const FedVillager *fed, uint64_t now)
     return fed->entity && now - fed->fed_at < LoveDuration;
 }
 
-static double distance_sqr(const void *villager, const void *other)
+static BlockPos block_position(const void *villager)
 {
-    const uint8_t *a = villager, *b = other;
-    const double x = *(const double *)(a + PositionX) - *(const double *)(b + PositionX);
-    const double y = *(const double *)(a + PositionY) - *(const double *)(b + PositionY);
-    const double z = *(const double *)(a + PositionZ) - *(const double *)(b + PositionZ);
+    const GameSharedPtr entity = {(void *)villager, NULL};
+    BlockPos origin;
+    ((void (*)(BlockPos *, const GameSharedPtr *))(uintptr_t)BlockPosition)(&origin, &entity);
+    return origin;
+}
+
+static int distance_sqr(BlockPos a, BlockPos b)
+{
+    const int x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
+    if (x < -PairDistance || x > PairDistance || y < -PairDistance || y > PairDistance ||
+        z < -PairDistance || z > PairDistance) return PairDistance * PairDistance + 1;
     return x * x + y * y + z * z;
 }
 
@@ -158,6 +162,7 @@ static FedVillager *find_partner(void *villager, void *level, uint64_t now, Game
         }
     }
     if (!another_fed) return NULL;
+    const BlockPos origin = block_position(villager);
 
     // The stock villager birth routine uses this same lock and shared-pointer
     // list. Keep only a retained live partner after releasing the world lock.
@@ -166,14 +171,14 @@ static FedVillager *find_partner(void *villager, void *level, uint64_t now, Game
     ((EntityListLockAction)(uintptr_t)LockEntities)(lock);
     const GameSharedPtr *best = NULL;
     FedVillager *best_fed = NULL;
-    double nearest = PairDistance * PairDistance;
+    int nearest = PairDistance * PairDistance;
     const GameSharedPtr *end = pointer_at(level, EntitiesEnd);
     for (const GameSharedPtr *entry = pointer_at(level, EntitiesBegin); entry != end; ++entry) {
         const void *other = entry->object;
         if (!other || other == villager || !tu75_server_villager(other)) continue;
         FedVillager *fed = fed_villager(other, level);
         if (!fed || !is_ready(fed, now) || !ready_adult(other)) continue;
-        const double distance = distance_sqr(villager, other);
+        const int distance = distance_sqr(origin, block_position(other));
         if (distance <= nearest) {
             nearest = distance;
             best = entry;
@@ -319,7 +324,8 @@ bool tu75_install_villager_feeding(HANDLE title, bool has_villager_tick_hook)
     static const uint32_t entity_list[] = {0x487DB1ED, 0x839F0028, 0x83FF0024, 0x7F1FE040};
     static const uint32_t lock[] = {0x3D608009, 0x396B8FA0, 0x7D6903A6, 0x4E800420};
     static const uint32_t unlock[] = {0x3D608009, 0x396B90F8, 0x7D6903A6, 0x4E800420};
-    static const uint32_t move[] = {0x81630000, 0xD8230118, 0xD8230100, 0xD82301C0};
+    static const uint32_t block_position[] = {0x7D8802A6, 0x9181FFF8, 0xFBE1FFF0, 0x9421FFA0};
+    static const uint32_t copy_position[] = {0x81630000, 0x7C9F2378, 0x81440000, 0x812B00FC};
     static const uint32_t add[] = {0x7D8802A6, 0x4820BFF5, 0x9421FF80, 0x7C7F1B78};
     static const uint32_t broadcast[] = {0x7D8802A6, 0x48221DA5, 0x9421FF50, 0x7C7A1B78};
     static const uint32_t item_id[] = {0x7C641B78, 0x2B030000, 0x409A0008, 0x4E800020};
@@ -331,7 +337,8 @@ bool tu75_install_villager_feeding(HANDLE title, bool has_villager_tick_hook)
     if (!tu75_matches(CreateOffspring, offspring, 4) ||
         !tu75_matches(CreateOffspring + 0x144, partner_release, 4) ||
         !tu75_matches(GetAge, get_age, 4) || !tu75_matches(SetAge, set_age, 4) ||
-        !tu75_matches(IsAlive, is_alive, 4) || !tu75_matches(MoveTo, move, 4) ||
+        !tu75_matches(IsAlive, is_alive, 4) || !tu75_matches(BlockPosition, block_position, 4) ||
+        !tu75_matches(CopyPosition + 0x10, copy_position, 4) ||
         !tu75_matches(ShrinkStack, shrink, 4) || !tu75_matches(0x825898BC, instant_build, 3) ||
         !tu75_matches(0x8242F890, entity_list, 4) ||
         !tu75_matches(LockEntities, lock, 4) || !tu75_matches(UnlockEntities, unlock, 4) ||

@@ -24,7 +24,6 @@ enum {
     SkipTrading = 0x82610224,
     HandledInteraction = 0x8260FFD8,
 #endif
-    BlockPosition = 0x8223FC90,
     HasChunkAt = 0x8240A6C0,
     GetBlockId = 0x8240BCB0,
 };

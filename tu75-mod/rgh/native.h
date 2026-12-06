@@ -11,6 +11,7 @@ enum {
     ItemStackItem = 0x823BA200,
     ItemId = 0x823BFAB0,
     GetMainHand = 0x8241B550,
+    BlockPosition = 0x8223FC90,
     PlayerInventory = 0x5F8,
     InventoryVtable = 0x82043B64,
     Tu75InteractionHandled = 0x8260FFD8,
